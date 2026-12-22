@@ -18,7 +18,7 @@ Controls: arrows or WASD to move, Space to wait, click a neighbouring cell to mo
 ## Develop
 
 ```bash
-npm test          # rules engine tests + solver check on seeds 1..200
+npm test          # rules engine tests + solver check on every start of block 1
 npm run typecheck
 npm run build     # static build in dist/
 ```
@@ -34,6 +34,8 @@ npm run build     # static build in dist/
 
 | Tool / model | What it did |
 |---|---|
-| Claude Code (Claude Opus 5.5) | Planning, game code, tests, solver |
+| Claude Code (Claude Opus 5.5, Opus 5.6) | Design, first prototype, tests, solver, review of every change |
+| Junie CLI (GPT-6.2 Sol) | Independent code review of the first prototype |
+| Junie CLI (Claude Sonnet 5.6) | Implementation work from written task packets |
 
 This table is updated as the project uses more tools (planned: ElevenLabs for voices and sound).

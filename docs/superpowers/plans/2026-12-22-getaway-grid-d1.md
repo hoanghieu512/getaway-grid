@@ -20,7 +20,7 @@
 
 - Illegal input (wall, grid edge, sealed exit, input after game over) must not change state: covered in `tests/engine.test.ts`.
 - Director must never seal the last open exit: covered.
-- Every seed must stay winnable: `tests/solver.test.ts` checks seeds 1..200 and replays each plan on the engine.
+- Every seed must stay winnable: `tests/solver.test.ts` checks all 1152 starting phases of block 1 and replays each plan on the engine.
 - Spawn fairness (a patrol can spawn next to the entry): not covered, D2 task.
 - Readability of telegraphed danger for a first-time player: needs a human playtest (gate 25/12).
 
