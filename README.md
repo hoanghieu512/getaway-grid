@@ -13,7 +13,14 @@ npm run dev
 
 Open the printed localhost URL. Add `?seed=123` to replay a specific run.
 
-Controls: arrows or WASD to move, Space to wait, click a neighbouring cell to move, R to retry the seed, N for a new seed. Red cells are watched after your next move.
+Controls:
+
+- Arrows, WASD or a click on a neighbouring cell to move, Space to wait.
+- `1` drops smoke: the crew cannot be seen for 3 turns, but a patrol can still walk into it.
+- `2` aims a decoy: pick a highlighted cell, and the nearest patrol leaves its route to check it.
+- `R` retries the seed, `N` starts a new one.
+
+Hatched red cells are watched after your next move, and rings show where each patrol will be. Every sighting raises the heat; at heat 2, 3 and 4 the police director answers with a roadblock, a sweep or backup, and at 5 you are busted.
 
 ## Develop
 
