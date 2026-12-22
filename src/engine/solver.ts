@@ -21,6 +21,9 @@ function stateKey(s: GameState, period: number): string {
  * escape, or null if none exists within maxTurns.
  */
 export function solve(start: GameState, maxTurns = 80): Action[] | null {
+  if (start.status === 'escaped') return [];
+  if (start.status === 'busted') return null;
+
   const period = threatPeriod(start);
   const seen = new Set<string>([stateKey(start, period)]);
   let frontier: { s: GameState; plan: Action[] }[] = [{ s: start, plan: [] }];

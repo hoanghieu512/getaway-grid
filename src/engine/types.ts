@@ -1,8 +1,8 @@
 export type Dir = 'N' | 'E' | 'S' | 'W';
 
 export interface Vec {
-  x: number;
-  y: number;
+  readonly x: number;
+  readonly y: number;
 }
 
 export type Tile = 'wall' | 'street' | 'exit' | 'start';
@@ -11,24 +11,24 @@ export type Action = { kind: 'move'; dir: Dir } | { kind: 'wait' };
 
 /** A patrol walks a closed cyclic path, one cell per turn. */
 export interface Patrol {
-  id: string;
-  path: Vec[];
-  index: number;
-  range: number;
+  readonly id: string;
+  readonly path: readonly Vec[];
+  readonly index: number;
+  readonly range: number;
 }
 
 /** A camera is fixed on a tile and turns to the next direction each turn. */
 export interface Camera {
-  id: string;
-  pos: Vec;
-  dirs: Dir[];
-  index: number;
-  range: number;
+  readonly id: string;
+  readonly pos: Vec;
+  readonly dirs: readonly Dir[];
+  readonly index: number;
+  readonly range: number;
 }
 
 export interface Exit {
-  id: string;
-  pos: Vec;
+  readonly id: string;
+  readonly pos: Vec;
   blocked: boolean;
 }
 
@@ -45,11 +45,11 @@ export type EventKind =
 
 /** Structured evidence/event log entry: the single source of truth for heat, police and radio. */
 export interface GameEvent {
-  turn: number;
-  kind: EventKind;
-  text: string;
-  at?: Vec;
-  by?: string;
+  readonly turn: number;
+  readonly kind: EventKind;
+  readonly text: string;
+  readonly at?: Vec;
+  readonly by?: string;
 }
 
 export interface GameState {
@@ -58,17 +58,17 @@ export interface GameState {
   width: number;
   height: number;
   /** Row-major: tiles[y][x]. */
-  tiles: Tile[][];
+  tiles: readonly (readonly Tile[])[];
   player: Vec;
   loot: Vec;
   hasLoot: boolean;
   exits: Exit[];
-  patrols: Patrol[];
-  cameras: Camera[];
+  patrols: readonly Patrol[];
+  cameras: readonly Camera[];
   heat: number;
   maxHeat: number;
   /** Heat levels at which the police director responds, copied from the level. */
-  dispatchThresholds: number[];
+  dispatchThresholds: readonly number[];
   lastSeen: Vec | null;
   /** How many heat thresholds the police director has already answered. */
   dispatchLevel: number;

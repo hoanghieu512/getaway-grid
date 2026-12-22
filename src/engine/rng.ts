@@ -13,3 +13,11 @@ export function createRng(seed: number): () => number {
 export function randInt(rng: () => number, maxExclusive: number): number {
   return Math.floor(rng() * maxExclusive);
 }
+
+/** createRng keeps 32 bits of the seed, so larger values would alias smaller ones. */
+export const MAX_SEED = 4294967295;
+
+export function parseSeed(raw: string | null): number | null {
+  const n = raw === null ? NaN : Number(raw);
+  return Number.isInteger(n) && n >= 1 && n <= MAX_SEED ? n : null;
+}

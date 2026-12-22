@@ -1,12 +1,16 @@
 import * as Phaser from 'phaser';
 import { createGame, previewThreats, scoreOf, step } from '../engine/engine';
-import type { Action, Dir, GameState, Vec } from '../engine/types';
+import { eq, key, manhattan } from '../engine/geometry';
+import { parseSeed } from '../engine/rng';
+import type { Action, GameState, Vec } from '../engine/types';
 import { cameraFacing, patrolFacing, visionMap } from '../engine/vision';
+import { actionForCell, commandForKey } from './input';
 
 const TILE = 60;
 const BOARD_X = 24;
 const BOARD_Y = 72;
 const PANEL_X = 600;
+const CONTROLS_Y = 520;
 
 const COLORS = {
   bg: 0x0d0f14,
@@ -25,23 +29,10 @@ const COLORS = {
   dim: '#8b93a7',
 };
 
-const KEY_TO_DIR: Record<string, Dir> = {
-  ArrowUp: 'N',
-  ArrowRight: 'E',
-  ArrowDown: 'S',
-  ArrowLeft: 'W',
-  w: 'N',
-  d: 'E',
-  s: 'S',
-  a: 'W',
-};
-
 const center = (v: Vec) => ({ x: BOARD_X + v.x * TILE + TILE / 2, y: BOARD_Y + v.y * TILE + TILE / 2 });
 
 function seedFromUrl(): number {
-  const raw = new URLSearchParams(window.location.search).get('seed');
-  const n = raw === null ? NaN : Number(raw);
-  return Number.isInteger(n) && n > 0 ? n : randomSeed();
+  return parseSeed(new URLSearchParams(window.location.search).get('seed')) ?? randomSeed();
 }
 
 function randomSeed(): number {
@@ -81,7 +72,7 @@ export class GameScene extends Phaser.Scene {
     });
     this.add.text(
       PANEL_X,
-      520,
+      CONTROLS_Y,
       [
         'Arrows/WASD move   Space wait',
         'Click a neighbour cell to move',
@@ -100,6 +91,9 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(10);
 
+    // Phaser only captures unmodified presses, so browser shortcuts still work.
+    const { UP, DOWN, LEFT, RIGHT, SPACE } = Phaser.Input.Keyboard.KeyCodes;
+    this.input.keyboard?.addCapture([UP, DOWN, LEFT, RIGHT, SPACE]);
     this.input.keyboard?.on('keydown', (e: KeyboardEvent) => this.onKey(e));
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onPointer(p));
 
@@ -107,6 +101,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private newRun(seed: number): void {
+    this.cameras.main.resetFX();
     this.state = createGame(seed);
     const url = new URL(window.location.href);
     url.searchParams.set('seed', String(seed));
@@ -115,22 +110,21 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onKey(e: KeyboardEvent): void {
-    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    if (k === 'r') return this.newRun(this.state.seed);
-    if (k === 'n') return this.newRun(randomSeed());
-    if (k === ' ') return this.act({ kind: 'wait' });
-    const dir = KEY_TO_DIR[k];
-    if (dir) this.act({ kind: 'move', dir });
+    const command = commandForKey(e);
+    if (!command) return;
+    if (command.kind === 'retry') return this.newRun(this.state.seed);
+    if (command.kind === 'new') return this.newRun(randomSeed());
+    this.act(command.action);
   }
 
   private onPointer(p: Phaser.Input.Pointer): void {
-    const cell = { x: Math.floor((p.x - BOARD_X) / TILE), y: Math.floor((p.y - BOARD_Y) / TILE) };
-    const dx = cell.x - this.state.player.x;
-    const dy = cell.y - this.state.player.y;
-    if (dx === 0 && dy === 0) return this.act({ kind: 'wait' });
-    if (Math.abs(dx) + Math.abs(dy) !== 1) return;
-    const dir: Dir = dx === 1 ? 'E' : dx === -1 ? 'W' : dy === 1 ? 'S' : 'N';
-    this.act({ kind: 'move', dir });
+    // Touch does not set `button`; a macOS ctrl-click reports button 0 without primaryDown.
+    if (!p.wasTouch && !(p.button === 0 && p.primaryDown)) return;
+    // World coordinates account for camera shake.
+    const at = this.cameras.main.getWorldPoint(p.x, p.y);
+    const cell = { x: Math.floor((at.x - BOARD_X) / TILE), y: Math.floor((at.y - BOARD_Y) / TILE) };
+    const action = actionForCell(this.state, cell);
+    if (action) this.act(action);
   }
 
   private act(action: Action): void {
@@ -185,6 +179,10 @@ export class GameScene extends Phaser.Scene {
     const preview = previewThreats(s);
     if (s.status === 'playing') {
       const watched = visionMap(s.tiles, preview.patrols, preview.cameras);
+      // Escape resolves before detection, so an exit the loaded crew can reach carries no sighting risk.
+      if (s.hasLoot) {
+        for (const e of s.exits) if (!e.blocked && manhattan(e.pos, s.player) <= 1) watched.delete(key(e.pos));
+      }
       for (const k of watched.keys()) {
         const [x, y] = k.split(',').map(Number) as [number, number];
         g.fillStyle(COLORS.watched, 0.32).fillRect(BOARD_X + x * TILE + 1, BOARD_Y + y * TILE + 1, TILE - 2, TILE - 2);
@@ -203,8 +201,8 @@ export class GameScene extends Phaser.Scene {
     s.cameras.forEach((cam, i) => {
       const c = center(cam.pos);
       g.fillStyle(COLORS.camera).fillRect(c.x - 10, c.y - 10, 20, 20);
-      const nextDir = cameraFacing(preview.cameras[i]!);
-      const tip = { N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0] }[nextDir];
+      const facing = cameraFacing(s.status === 'playing' ? preview.cameras[i]! : cam);
+      const tip = { N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0] }[facing];
       const [tx, ty] = tip as [number, number];
       g.fillStyle(COLORS.camera, 0.9);
       g.fillTriangle(
@@ -236,6 +234,12 @@ export class GameScene extends Phaser.Scene {
     if (s.hasLoot) g.lineStyle(4, COLORS.loot).strokeCircle(pc.x, pc.y, 22);
     g.fillStyle(COLORS.crew).fillCircle(pc.x, pc.y, 17);
 
+    // Drawn after the crew, which would otherwise hide a lethal landing marker.
+    if (s.status === 'playing' && preview.patrols.some((p) => eq(p.path[p.index]!, s.player))) {
+      g.lineStyle(6, 0xffffff).strokeCircle(pc.x, pc.y, 27);
+      g.lineStyle(3, COLORS.patrol).strokeCircle(pc.x, pc.y, 27);
+    }
+
     this.renderHud();
   }
 
@@ -252,12 +256,12 @@ export class GameScene extends Phaser.Scene {
     this.objectiveText.setText(
       s.hasLoot ? 'Package secured. Reach a green exit.' : 'Grab the package (gold diamond), then reach a green exit.',
     );
-    this.logText.setText(
-      s.events
-        .slice(-9)
-        .map((e) => `[${String(e.turn).padStart(2, '0')}] ${e.text}`)
-        .join('\n'),
-    );
+    const entries = s.events.slice(-9).map((e) => `[${String(e.turn).padStart(2, '0')}] ${e.text}`);
+    this.logText.setText(entries.join('\n'));
+    while (entries.length > 1 && this.logText.y + this.logText.height > CONTROLS_Y - 8) {
+      entries.shift();
+      this.logText.setText(entries.join('\n'));
+    }
 
     if (s.status === 'playing') {
       this.endTitle.setText('');
