@@ -13,7 +13,7 @@ export function cameraFacing(c: Camera): Dir {
 }
 
 /** Cells on a straight line from origin (exclusive), stopped by walls and the grid edge. */
-export function sightLine(tiles: Tile[][], origin: Vec, dir: Dir, range: number): Vec[] {
+export function sightLine(tiles: readonly (readonly Tile[])[], origin: Vec, dir: Dir, range: number): Vec[] {
   const cells: Vec[] = [];
   let c = origin;
   for (let i = 0; i < range; i++) {
@@ -26,7 +26,11 @@ export function sightLine(tiles: Tile[][], origin: Vec, dir: Dir, range: number)
 }
 
 /** Map from cell key to the ids of every threat watching that cell. */
-export function visionMap(tiles: Tile[][], patrols: Patrol[], cameras: Camera[]): Map<string, string[]> {
+export function visionMap(
+  tiles: readonly (readonly Tile[])[],
+  patrols: readonly Patrol[],
+  cameras: readonly Camera[],
+): Map<string, string[]> {
   const seen = new Map<string, string[]>();
   const mark = (v: Vec, id: string) => {
     const k = key(v);

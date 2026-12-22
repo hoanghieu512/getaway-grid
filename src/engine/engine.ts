@@ -3,12 +3,16 @@ import { add, DELTA, eq, expandRoute, key } from './geometry';
 import { BLOCK_01, type LevelDef } from './levels';
 import { createRng, randInt } from './rng';
 import type { Action, Camera, Exit, GameEvent, GameState, Patrol, Tile, Vec } from './types';
+import { validateLevel } from './validate';
 import { visionMap } from './vision';
 
 const HEAT_BY_CAMERA = 1;
 const HEAT_BY_PATROL = 2;
 
 export function createGame(seed: number, level: LevelDef = BLOCK_01): GameState {
+  const problems = validateLevel(level);
+  if (problems.length > 0) throw new Error(`Invalid level ${level?.name}: ${problems.join('; ')}`);
+
   const rng = createRng(seed);
   const tiles: Tile[][] = [];
   const exits: Exit[] = [];
@@ -37,17 +41,17 @@ export function createGame(seed: number, level: LevelDef = BLOCK_01): GameState 
     );
   });
   if (!start) throw new Error(`Level ${level.name} has no start`);
-  if (lootSpots.length === 0) throw new Error(`Level ${level.name} has no loot spot`);
 
   const loot = lootSpots[randInt(rng, lootSpots.length)]!;
   const patrols: Patrol[] = level.patrols.map((p) => {
-    const path = expandRoute(p.waypoints, p.mode);
+    // Copied because expandRoute reuses the level's waypoint objects.
+    const path = expandRoute(p.waypoints, p.mode).map((c) => ({ x: c.x, y: c.y }));
     return { id: p.id, path, index: randInt(rng, path.length), range: p.range };
   });
   const cameras: Camera[] = level.cameras.map((c) => ({
     id: c.id,
-    pos: c.pos,
-    dirs: c.dirs,
+    pos: { x: c.pos.x, y: c.pos.y },
+    dirs: [...c.dirs],
     index: randInt(rng, c.dirs.length),
     range: c.range,
   }));
@@ -74,7 +78,7 @@ export function createGame(seed: number, level: LevelDef = BLOCK_01): GameState 
   };
 }
 
-function advance(patrols: Patrol[], cameras: Camera[]): { patrols: Patrol[]; cameras: Camera[] } {
+function advance(patrols: readonly Patrol[], cameras: readonly Camera[]): { patrols: Patrol[]; cameras: Camera[] } {
   return {
     patrols: patrols.map((p) => ({ ...p, index: (p.index + 1) % p.path.length })),
     cameras: cameras.map((c) => ({ ...c, index: (c.index + 1) % c.dirs.length })),
@@ -94,7 +98,7 @@ export function isWalkable(state: GameState, v: Vec): boolean {
   return true;
 }
 
-const patrolAt = (patrols: Patrol[], v: Vec) => patrols.find((p) => eq(p.path[p.index]!, v));
+const patrolAt = (patrols: readonly Patrol[], v: Vec) => patrols.find((p) => eq(p.path[p.index]!, v));
 
 /**
  * Pure turn resolution. Returns the same object when the action is illegal
@@ -132,7 +136,7 @@ export function step(state: GameState, action: Action): GameState {
     log({ kind: 'loot_taken', at: s.player, text: `Package grabbed at ${key(s.player)}.` });
   }
 
-  if (s.hasLoot && s.tiles[s.player.y]![s.player.x] === 'exit') {
+  if (s.hasLoot && s.exits.some((e) => !e.blocked && eq(e.pos, s.player))) {
     s.status = 'escaped';
     log({ kind: 'escaped', at: s.player, text: `Getaway clean through ${key(s.player)} on turn ${s.turn}.` });
     return s;

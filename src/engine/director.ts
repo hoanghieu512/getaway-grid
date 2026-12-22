@@ -7,8 +7,8 @@ import type { GameState } from './types';
  * Mutates the (already cloned) state passed in.
  *
  * Current rule: each time heat crosses a dispatch threshold, seal the open
- * exit nearest the last sighting with a roadblock. It never seals the last
- * open exit, so a run can always still be won.
+ * exit nearest the last sighting with a roadblock. At least one exit stays
+ * open, which does not prove that the crew still has a route to it.
  */
 export function dispatch(state: GameState): void {
   const thresholds = state.dispatchThresholds;
