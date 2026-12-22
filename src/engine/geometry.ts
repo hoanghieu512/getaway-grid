@@ -48,11 +48,3 @@ export function expandRoute(waypoints: Vec[], mode: 'loop' | 'pingpong'): Vec[] 
   }
   return cells;
 }
-
-export function gcd(a: number, b: number): number {
-  return b === 0 ? a : gcd(b, a % b);
-}
-
-export function lcm(a: number, b: number): number {
-  return (a / gcd(a, b)) * b;
-}

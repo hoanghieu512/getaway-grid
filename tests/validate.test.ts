@@ -76,6 +76,8 @@ const CASES: [string, LevelDef, RegExp][] = [
   ['a missing id', withCamera({ id: undefined }), /non-empty string id/],
   ['a camera named like a patrol', withCamera({ id: 'Unit 12' }), /duplicate id "Unit 12"/],
   ['two patrols with one id', broken({ patrols: [patrol({}), patrol({})] }), /duplicate id "P"/],
+  ['a patrol with the backup id', withPatrol({ id: 'Backup 1' }), /id "Backup 1" is reserved/],
+  ['a camera with the backup id', withCamera({ id: 'Backup 1' }), /id "Backup 1" is reserved/],
   ['a zero max heat', broken({ maxHeat: 0 }), /maxHeat/],
   ['a fractional max heat', broken({ maxHeat: 2.5 }), /maxHeat/],
   ['thresholds that are not a list', broken({ dispatchThresholds: 2 }), /dispatchThresholds/],

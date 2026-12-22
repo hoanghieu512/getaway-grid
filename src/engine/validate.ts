@@ -1,5 +1,6 @@
 import { DIRS, expandRoute, key, manhattan } from './geometry';
 import type { LevelDef } from './levels';
+import { BACKUP_ID } from './patrols';
 import type { Vec } from './types';
 
 const MAP_CHARS = '#.SEL';
@@ -94,6 +95,7 @@ export function validateLevel(level: LevelDef): string[] {
       else {
         name = t.id;
         if (ids.has(t.id)) errors.push(`duplicate id "${t.id}"`);
+        if (t.id === BACKUP_ID) errors.push(`id "${t.id}" is reserved for the police director`);
         ids.add(t.id);
       }
       if (!isPositiveInt(t.range)) errors.push(`${name} range must be a positive integer`);

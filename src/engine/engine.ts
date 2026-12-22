@@ -1,13 +1,21 @@
 import { dispatch } from './director';
-import { add, DELTA, eq, expandRoute, key } from './geometry';
+import { logEvent } from './events';
+import { add, DELTA, DIRS, eq, expandRoute, key, manhattan } from './geometry';
 import { BLOCK_01, type LevelDef } from './levels';
+import { advancePatrol, planDetour } from './patrols';
 import { createRng, randInt } from './rng';
-import type { Action, Camera, Exit, GameEvent, GameState, Patrol, Tile, Vec } from './types';
+import type { Action, Camera, Exit, GameEvent, GameState, Patrol, SmokeCloud, Tile, Vec } from './types';
 import { validateLevel } from './validate';
 import { visionMap } from './vision';
 
 const HEAT_BY_CAMERA = 1;
 const HEAT_BY_PATROL = 2;
+const TOOL_CHARGES = 1;
+const SMOKE_TURNS = 3;
+const DECOY_RANGE = 4;
+const MAX_SPAWN_DRAWS = 500;
+
+const FIRST_ACTIONS: readonly Action[] = [...DIRS.map((dir) => ({ kind: 'move', dir }) as const), { kind: 'wait' }];
 
 export function createGame(seed: number, level: LevelDef = BLOCK_01): GameState {
   const problems = validateLevel(level);
@@ -43,20 +51,14 @@ export function createGame(seed: number, level: LevelDef = BLOCK_01): GameState 
   if (!start) throw new Error(`Level ${level.name} has no start`);
 
   const loot = lootSpots[randInt(rng, lootSpots.length)]!;
-  const patrols: Patrol[] = level.patrols.map((p) => {
+  const routes = level.patrols.map((p) => ({
+    id: p.id,
     // Copied because expandRoute reuses the level's waypoint objects.
-    const path = expandRoute(p.waypoints, p.mode).map((c) => ({ x: c.x, y: c.y }));
-    return { id: p.id, path, index: randInt(rng, path.length), range: p.range };
-  });
-  const cameras: Camera[] = level.cameras.map((c) => ({
-    id: c.id,
-    pos: { x: c.pos.x, y: c.pos.y },
-    dirs: [...c.dirs],
-    index: randInt(rng, c.dirs.length),
-    range: c.range,
+    path: expandRoute(p.waypoints, p.mode).map((c) => ({ x: c.x, y: c.y })),
+    range: p.range,
   }));
 
-  return {
+  const block: Omit<GameState, 'patrols' | 'cameras'> = {
     seed,
     turn: 0,
     width: tiles[0]!.length,
@@ -66,28 +68,64 @@ export function createGame(seed: number, level: LevelDef = BLOCK_01): GameState 
     loot,
     hasLoot: false,
     exits,
-    patrols,
-    cameras,
     heat: 0,
     maxHeat: level.maxHeat,
     dispatchThresholds: [...level.dispatchThresholds],
     lastSeen: null,
     dispatchLevel: 0,
+    smokeCharges: TOOL_CHARGES,
+    decoyCharges: TOOL_CHARGES,
+    smoke: [],
+    backupUsed: false,
+    decisions: [],
     status: 'playing',
     events: [{ turn: 0, kind: 'start', text: `Crew enters ${level.name}. Seed ${seed}.` }],
   };
+
+  // Fair spawn: only the phases are drawn again, the loot stays where it fell.
+  for (let draw = 0; draw < MAX_SPAWN_DRAWS; draw++) {
+    const patrols: Patrol[] = routes.map((r) => {
+      const index = randInt(rng, r.path.length);
+      return { ...r, index, pos: r.path[index]!, detour: [] };
+    });
+    const cameras: Camera[] = level.cameras.map((c) => ({
+      id: c.id,
+      pos: { x: c.pos.x, y: c.pos.y },
+      dirs: [...c.dirs],
+      index: randInt(rng, c.dirs.length),
+      range: c.range,
+    }));
+    const state: GameState = { ...block, patrols, cameras };
+    if (isFairSpawn(state)) return state;
+  }
+  throw new Error(`Level ${level.name} has no fair spawn after ${MAX_SPAWN_DRAWS} draws`);
+}
+
+/** No first move and no first wait may get the crew seen or caught. */
+function isFairSpawn(state: GameState): boolean {
+  return FIRST_ACTIONS.every((a) => {
+    const next = step(state, a);
+    return next.heat === 0 && next.status !== 'busted';
+  });
 }
 
 function advance(patrols: readonly Patrol[], cameras: readonly Camera[]): { patrols: Patrol[]; cameras: Camera[] } {
   return {
-    patrols: patrols.map((p) => ({ ...p, index: (p.index + 1) % p.path.length })),
+    patrols: patrols.map(advancePatrol),
     cameras: cameras.map((c) => ({ ...c, index: (c.index + 1) % c.dirs.length })),
   };
 }
 
-/** Threat positions and facings after the next step: what the board telegraphs to the player. */
-export function previewThreats(state: GameState): { patrols: Patrol[]; cameras: Camera[] } {
-  return advance(state.patrols, state.cameras);
+/**
+ * Threats and smoke exactly as detection will use them if the action is taken next:
+ * what the board telegraphs to the player. An illegal action previews like a wait.
+ */
+export function previewThreats(
+  state: GameState,
+  action: Action = { kind: 'wait' },
+): { patrols: Patrol[]; cameras: Camera[]; smoke: readonly SmokeCloud[] } {
+  const changes = useTool(state, action)?.changes;
+  return { ...advance(changes?.patrols ?? state.patrols, state.cameras), smoke: changes?.smoke ?? state.smoke };
 }
 
 /** Can the crew enter this cell? Walls, the grid edge and sealed exits are closed. */
@@ -98,31 +136,100 @@ export function isWalkable(state: GameState, v: Vec): boolean {
   return true;
 }
 
-const patrolAt = (patrols: readonly Patrol[], v: Vec) => patrols.find((p) => eq(p.path[p.index]!, v));
+const patrolAt = (patrols: readonly Patrol[], v: Vec) => patrols.find((p) => eq(p.pos, v));
+
+function smokeAround(tiles: GameState['tiles'], center: Vec): SmokeCloud {
+  const neighbours = DIRS.map((dir) => add(center, DELTA[dir])).filter((c) => {
+    const t = tiles[c.y]?.[c.x];
+    return t !== undefined && t !== 'wall';
+  });
+  return { cells: [center, ...neighbours], turnsLeft: SMOKE_TURNS };
+}
+
+/** The patrol that would answer a decoy on the target and its detour, or null when the decoy is not allowed. */
+function decoyOrder(state: GameState, target: Vec): { index: number; id: string; cells: Vec[] } | null {
+  if (state.status !== 'playing' || state.decoyCharges <= 0) return null;
+  const tile = state.tiles[target.y]?.[target.x];
+  if (tile !== 'street' && tile !== 'start') return null;
+  const distance = manhattan(target, state.player);
+  if (distance === 0 || distance > DECOY_RANGE || patrolAt(state.patrols, target)) return null;
+
+  let best: { index: number; id: string; steps: number; cells: Vec[] } | null = null;
+  for (const [index, p] of state.patrols.entries()) {
+    const plan = planDetour(state.tiles, p, target);
+    if (plan && (best === null || plan.steps < best.steps)) best = { index, id: p.id, ...plan };
+  }
+  return best;
+}
+
+/** The id of the patrol that would answer a decoy on the target, or null when the decoy is not allowed. */
+export function decoyResponder(state: GameState, target: Vec): string | null {
+  return decoyOrder(state, target)?.id ?? null;
+}
+
+/** Every cell a decoy may be thrown at now, row by row. */
+export function legalDecoyTargets(state: GameState): Vec[] {
+  return state.tiles
+    .flatMap((row, y) => row.map((_, x): Vec => ({ x, y })))
+    .filter((target) => decoyOrder(state, target) !== null);
+}
+
+interface ToolUse {
+  changes: Partial<Pick<GameState, 'patrols' | 'smoke' | 'smokeCharges' | 'decoyCharges'>>;
+  event: Omit<GameEvent, 'turn'>;
+}
+
+/** What a tool changes before the threats advance. Null for moves, waits and tools that are not allowed. */
+function useTool(state: GameState, action: Action): ToolUse | null {
+  if (state.status !== 'playing') return null;
+  if (action.kind === 'smoke') {
+    if (state.smokeCharges <= 0) return null;
+    return {
+      changes: {
+        smoke: [...state.smoke, smokeAround(state.tiles, state.player)],
+        smokeCharges: state.smokeCharges - 1,
+      },
+      event: { kind: 'smoke_used', at: state.player, text: `Crew drops smoke at ${key(state.player)}.` },
+    };
+  }
+  if (action.kind === 'decoy') {
+    const order = decoyOrder(state, action.target);
+    if (!order) return null;
+    const target = { x: action.target.x, y: action.target.y };
+    return {
+      changes: {
+        patrols: state.patrols.map((p, i) => (i === order.index ? { ...p, detour: order.cells } : p)),
+        decoyCharges: state.decoyCharges - 1,
+      },
+      event: { kind: 'decoy_used', at: target, by: order.id, text: `Decoy at ${key(target)} draws ${order.id}.` },
+    };
+  }
+  return null;
+}
 
 /**
  * Pure turn resolution. Returns the same object when the action is illegal
  * or the run is over, otherwise a new state.
- * Order: crew acts, loot/escape check, threats advance, detection, police director.
+ * Order: crew acts, collision, loot, escape, threats advance, collision,
+ * detection through the smoke, max heat, police director, smoke countdown.
  */
 export function step(state: GameState, action: Action): GameState {
   if (state.status !== 'playing') return state;
 
   let target = state.player;
+  let tool: ToolUse | null = null;
   if (action.kind === 'move') {
     target = add(state.player, DELTA[action.dir]);
     if (!isWalkable(state, target)) return state;
+  } else if (action.kind !== 'wait') {
+    tool = useTool(state, action);
+    if (!tool) return state;
   }
 
-  // Shallow copy: tiles are never mutated by a step, so they are shared.
-  const s: GameState = {
-    ...state,
-    exits: state.exits.map((e) => ({ ...e })),
-    events: [...state.events],
-  };
-  s.turn++;
-  s.player = target;
-  const log = (e: Omit<GameEvent, 'turn'>) => s.events.push({ turn: s.turn, ...e });
+  // Shallow copy: a step replaces what it changes and never writes into the old arrays.
+  const s: GameState = { ...state, ...tool?.changes, turn: state.turn + 1, player: target };
+  const log = (e: Omit<GameEvent, 'turn'>) => logEvent(s, e);
+  if (tool) log(tool.event);
 
   const bumped = patrolAt(s.patrols, s.player);
   if (bumped) {
@@ -153,7 +260,7 @@ export function step(state: GameState, action: Action): GameState {
     return s;
   }
 
-  const watchers = visionMap(s.tiles, s.patrols, s.cameras).get(key(s.player)) ?? [];
+  const watchers = visionMap(s.tiles, s.patrols, s.cameras, s.smoke).get(key(s.player)) ?? [];
   for (const id of watchers) {
     const isCamera = s.cameras.some((c) => c.id === id);
     s.heat += isCamera ? HEAT_BY_CAMERA : HEAT_BY_PATROL;
@@ -173,6 +280,9 @@ export function step(state: GameState, action: Action): GameState {
   }
 
   dispatch(s);
+  if (s.smoke.length > 0) {
+    s.smoke = s.smoke.map((c) => ({ ...c, turnsLeft: c.turnsLeft - 1 })).filter((c) => c.turnsLeft > 0);
+  }
   return s;
 }
 

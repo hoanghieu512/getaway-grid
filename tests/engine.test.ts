@@ -3,16 +3,7 @@ import { createGame, previewThreats, scoreOf, step } from '../src/engine/engine'
 import { BLOCK_01 } from '../src/engine/levels';
 import { MAX_SEED, parseSeed } from '../src/engine/rng';
 import { visionMap } from '../src/engine/vision';
-import type { GameState } from '../src/engine/types';
-
-/** A game with no threats, so tests can add exactly the threats they need. */
-function quiet(seed = 1): GameState {
-  const s = createGame(seed);
-  return { ...s, patrols: [], cameras: [] };
-}
-
-const move = (dir: 'N' | 'E' | 'S' | 'W') => ({ kind: 'move', dir }) as const;
-const wait = { kind: 'wait' } as const;
+import { move, patrolOn, quiet, wait } from './helpers';
 
 /** Every object and array reachable from a value. */
 function objectsIn(value: unknown, found = new Set<object>()): Set<object> {
@@ -184,19 +175,7 @@ describe('detection and heat', () => {
   it('a patrol that sees the crew adds 2 heat', () => {
     const s = quiet();
     s.player = { x: 1, y: 2 };
-    s.patrols = [
-      {
-        id: 'Unit 12',
-        path: [
-          { x: 5, y: 1 },
-          { x: 4, y: 1 },
-          { x: 3, y: 1 },
-          { x: 2, y: 1 },
-        ],
-        index: 1,
-        range: 3,
-      },
-    ];
+    s.patrols = [patrolOn('Unit 12', [[5, 1], [4, 1], [3, 1], [2, 1]], 1, 3)];
     const n = step(s, move('N'));
     expect(n.heat).toBe(2);
     expect(n.events.some((e) => e.kind === 'patrol_spotted')).toBe(true);
@@ -205,7 +184,7 @@ describe('detection and heat', () => {
   it('walking into a patrol is a bust', () => {
     const s = quiet();
     s.player = { x: 1, y: 2 };
-    s.patrols = [{ id: 'Unit 12', path: [{ x: 1, y: 1 }, { x: 2, y: 1 }], index: 0, range: 3 }];
+    s.patrols = [patrolOn('Unit 12', [[1, 1], [2, 1]], 0, 3)];
     const n = step(s, move('N'));
     expect(n.status).toBe('busted');
     expect(n.events.at(-1)).toMatchObject({ kind: 'busted', by: 'Unit 12' });
@@ -214,7 +193,7 @@ describe('detection and heat', () => {
   it('swapping cells with a patrol is a bust before the patrol moves', () => {
     const s = quiet();
     s.player = { x: 1, y: 1 };
-    s.patrols = [{ id: 'Unit 12', path: [{ x: 2, y: 1 }, { x: 1, y: 1 }], index: 0, range: 3 }];
+    s.patrols = [patrolOn('Unit 12', [[2, 1], [1, 1]], 0, 3)];
     const n = step(s, move('E'));
     expect(n.status).toBe('busted');
     expect(n.player).toEqual({ x: 2, y: 1 });
@@ -226,7 +205,7 @@ describe('detection and heat', () => {
     const s = quiet();
     s.player = { x: 1, y: 2 };
     s.loot = { x: 1, y: 1 };
-    s.patrols = [{ id: 'Unit 12', path: [{ x: 1, y: 1 }, { x: 2, y: 1 }], index: 0, range: 3 }];
+    s.patrols = [patrolOn('Unit 12', [[1, 1], [2, 1]], 0, 3)];
     const n = step(s, move('N'));
     expect(n.status).toBe('busted');
     expect(n.hasLoot).toBe(false);
@@ -235,7 +214,7 @@ describe('detection and heat', () => {
   it('a patrol stepping onto the crew is a bust', () => {
     const s = quiet();
     s.player = { x: 1, y: 1 };
-    s.patrols = [{ id: 'Unit 12', path: [{ x: 2, y: 1 }, { x: 1, y: 1 }], index: 0, range: 3 }];
+    s.patrols = [patrolOn('Unit 12', [[2, 1], [1, 1]], 0, 3)];
     expect(step(s, wait).status).toBe('busted');
   });
 
@@ -297,24 +276,12 @@ describe('police director', () => {
     const s = quiet();
     s.dispatchThresholds = [1, 2];
     s.player = { x: 1, y: 2 };
-    s.patrols = [
-      {
-        id: 'Unit 12',
-        path: [
-          { x: 5, y: 1 },
-          { x: 4, y: 1 },
-          { x: 3, y: 1 },
-          { x: 2, y: 1 },
-        ],
-        index: 1,
-        range: 3,
-      },
-    ];
+    s.patrols = [patrolOn('Unit 12', [[5, 1], [4, 1], [3, 1], [2, 1]], 1, 3)];
     const n = step(s, move('N'));
     expect(n.heat).toBe(2);
     expect(n.dispatchLevel).toBe(2);
-    expect(n.events.filter((e) => e.kind === 'roadblock')).toHaveLength(2);
-    expect(n.exits.filter((e) => !e.blocked).map((e) => e.id)).toEqual(['E3']);
+    expect(n.events.slice(-2).map((e) => e.kind)).toEqual(['roadblock', 'sweep']);
+    expect(n.exits.filter((e) => !e.blocked).map((e) => e.id)).toEqual(['E2', 'E3']);
   });
 
   it('breaks a distance tie by map order', () => {
@@ -352,9 +319,8 @@ describe('previewThreats', () => {
   it('puts a patrol on the crew cell when waiting there is lethal', () => {
     const s = quiet();
     s.player = { x: 1, y: 1 };
-    s.patrols = [{ id: 'Unit 12', path: [{ x: 2, y: 1 }, { x: 1, y: 1 }], index: 0, range: 3 }];
-    const next = previewThreats(s).patrols[0]!;
-    expect(next.path[next.index]).toEqual(s.player);
+    s.patrols = [patrolOn('Unit 12', [[2, 1], [1, 1]], 0, 3)];
+    expect(previewThreats(s).patrols[0]!.pos).toEqual(s.player);
     expect(step(s, wait).status).toBe('busted');
   });
 });

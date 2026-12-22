@@ -7,14 +7,18 @@ export interface Vec {
 
 export type Tile = 'wall' | 'street' | 'exit' | 'start';
 
-export type Action = { kind: 'move'; dir: Dir } | { kind: 'wait' };
+export type Action = { kind: 'move'; dir: Dir } | { kind: 'wait' } | { kind: 'smoke' } | { kind: 'decoy'; target: Vec };
 
-/** A patrol walks a closed cyclic path, one cell per turn. */
+/** A patrol walks a closed cyclic path, one cell per turn, unless a detour takes it off. */
 export interface Patrol {
   readonly id: string;
   readonly path: readonly Vec[];
+  /** Where the patrol is on its path, or where it rejoins it while on a detour. */
   readonly index: number;
   readonly range: number;
+  readonly pos: Vec;
+  /** The exact cells the patrol will occupy on its next turns. */
+  readonly detour: readonly Vec[];
 }
 
 /** A camera is fixed on a tile and turns to the next direction each turn. */
@@ -32,6 +36,24 @@ export interface Exit {
   blocked: boolean;
 }
 
+export interface SmokeCloud {
+  readonly cells: readonly Vec[];
+  /** Detections the cloud still covers. */
+  readonly turnsLeft: number;
+}
+
+export type ResponseKind = 'roadblock' | 'sweep' | 'backup';
+
+/** One police director decision, kept with every score for the X-Ray HUD. */
+export interface Decision {
+  readonly turn: number;
+  readonly heat: number;
+  readonly lastSeen: Vec;
+  /** A null score means the response was unavailable. */
+  readonly options: readonly { readonly kind: ResponseKind; readonly score: number | null; readonly reason: string }[];
+  readonly chosen: ResponseKind | null;
+}
+
 export type Status = 'playing' | 'escaped' | 'busted';
 
 export type EventKind =
@@ -40,6 +62,10 @@ export type EventKind =
   | 'camera_spotted'
   | 'patrol_spotted'
   | 'roadblock'
+  | 'sweep'
+  | 'backup'
+  | 'smoke_used'
+  | 'decoy_used'
   | 'escaped'
   | 'busted';
 
@@ -72,6 +98,11 @@ export interface GameState {
   lastSeen: Vec | null;
   /** How many heat thresholds the police director has already answered. */
   dispatchLevel: number;
+  smokeCharges: number;
+  decoyCharges: number;
+  smoke: readonly SmokeCloud[];
+  backupUsed: boolean;
+  decisions: readonly Decision[];
   status: Status;
   events: GameEvent[];
 }

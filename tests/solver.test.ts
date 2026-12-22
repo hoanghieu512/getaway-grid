@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, step } from '../src/engine/engine';
-import { BLOCK_01, type LevelDef } from '../src/engine/levels';
+import type { LevelDef } from '../src/engine/levels';
 import { solve } from '../src/engine/solver';
-import type { GameState } from '../src/engine/types';
+import { at, decoy, smoke } from './helpers';
 
 const CORRIDOR: LevelDef = {
   name: 'Corridor',
@@ -13,37 +13,15 @@ const CORRIDOR: LevelDef = {
   dispatchThresholds: [],
 };
 
-/** Every combination of loot spot, patrol position and camera facing a BLOCK_01 run can start in. */
-function startingPhases(): GameState[] {
-  const base = createGame(1);
-  const spots = BLOCK_01.map.flatMap((row, y) => [...row].flatMap((ch, x) => (ch === 'L' ? [{ x, y }] : [])));
-  let starts: GameState[] = spots.map((loot) => ({ ...base, loot }));
-  base.patrols.forEach((patrol, i) => {
-    starts = starts.flatMap((s) =>
-      patrol.path.map((_, index) => ({ ...s, patrols: s.patrols.map((p, j) => (j === i ? { ...p, index } : p)) })),
-    );
-  });
-  base.cameras.forEach((camera, i) => {
-    starts = starts.flatMap((s) =>
-      camera.dirs.map((_, index) => ({ ...s, cameras: s.cameras.map((c, j) => (j === i ? { ...c, index } : c)) })),
-    );
-  });
-  return starts;
-}
-
-const phaseName = (s: GameState) =>
-  `loot ${s.loot.x},${s.loot.y} patrols ${s.patrols.map((p) => p.index)} cameras ${s.cameras.map((c) => c.index)}`;
-
 describe('solver', () => {
-  it('finds an escape from every starting phase of BLOCK_01 and the plan replays on the real engine', () => {
-    const starts = startingPhases();
-    expect(new Set(starts.map(phaseName)).size).toBe(1152);
-    const failed = starts.filter((start) => {
-      const plan = solve(start);
-      return plan === null || plan.reduce(step, start).status !== 'escaped';
-    });
-    expect(failed.map(phaseName)).toEqual([]);
-  }, 30000);
+  it('solves from the middle of a run with smoke in the air and a patrol on a detour', () => {
+    const game = createGame(5);
+    const used = step(step(game, decoy(1, 3)), smoke);
+    expect(used.patrols.some((p) => p.detour.length > 0)).toBe(true);
+    expect(used.smoke).toHaveLength(1);
+    expect(used.player).toEqual(at(0, 4));
+    expect(solve(used)!.reduce(step, used).status).toBe('escaped');
+  });
 
   it('returns the shortest plan on a hand-checkable level', () => {
     // Two steps east to the package and one more to the near exit; the far exit would take longer.

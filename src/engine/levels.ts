@@ -14,7 +14,7 @@ export interface LevelDef {
   patrols: { id: string; waypoints: Vec[]; mode: 'loop' | 'pingpong'; range: number }[];
   cameras: { id: string; pos: Vec; dirs: Dir[]; range: number }[];
   maxHeat: number;
-  /** Heat levels at which the police director dispatches a roadblock. */
+  /** Heat levels at which the police director responds. */
   dispatchThresholds: number[];
 }
 
@@ -55,5 +55,5 @@ export const BLOCK_01: LevelDef = {
   ],
   cameras: [{ id: 'Cam A', pos: { x: 4, y: 4 }, dirs: ['N', 'E', 'S', 'W'], range: 3 }],
   maxHeat: 5,
-  dispatchThresholds: [2, 4],
+  dispatchThresholds: [2, 3, 4],
 };

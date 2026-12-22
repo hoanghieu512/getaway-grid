@@ -178,7 +178,7 @@ export class GameScene extends Phaser.Scene {
     // Telegraphed danger: vision of every threat after the next step
     const preview = previewThreats(s);
     if (s.status === 'playing') {
-      const watched = visionMap(s.tiles, preview.patrols, preview.cameras);
+      const watched = visionMap(s.tiles, preview.patrols, preview.cameras, preview.smoke);
       // Escape resolves before detection, so an exit the loaded crew can reach carries no sighting risk.
       if (s.hasLoot) {
         for (const e of s.exits) if (!e.blocked && manhattan(e.pos, s.player) <= 1) watched.delete(key(e.pos));
@@ -217,9 +217,8 @@ export class GameScene extends Phaser.Scene {
 
     // Patrols: solid now, ghost at the next cell, arrow between
     s.patrols.forEach((p, i) => {
-      const now = center(p.path[p.index]!);
-      const nextP = preview.patrols[i]!;
-      const next = center(nextP.path[nextP.index]!);
+      const now = center(p.pos);
+      const next = center(preview.patrols[i]!.pos);
       if (s.status === 'playing') {
         g.lineStyle(3, COLORS.patrol, 0.7).lineBetween(now.x, now.y, next.x, next.y);
         g.lineStyle(2, COLORS.patrol, 0.9).strokeCircle(next.x, next.y, 14);
@@ -235,7 +234,7 @@ export class GameScene extends Phaser.Scene {
     g.fillStyle(COLORS.crew).fillCircle(pc.x, pc.y, 17);
 
     // Drawn after the crew, which would otherwise hide a lethal landing marker.
-    if (s.status === 'playing' && preview.patrols.some((p) => eq(p.path[p.index]!, s.player))) {
+    if (s.status === 'playing' && preview.patrols.some((p) => eq(p.pos, s.player))) {
       g.lineStyle(6, 0xffffff).strokeCircle(pc.x, pc.y, 27);
       g.lineStyle(3, COLORS.patrol).strokeCircle(pc.x, pc.y, 27);
     }
