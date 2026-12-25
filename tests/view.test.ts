@@ -17,6 +17,7 @@ import {
   errandOf,
   heatGain,
   heatPips,
+  isPackageCovered,
   PANEL_BUTTONS,
   panelButtons,
   PANEL_WIDTH,
@@ -154,6 +155,30 @@ describe('deadlyCells', () => {
   it('is empty once the run is over', () => {
     const state = { ...createGame(1), status: 'busted' as const };
     expect(deadlyCells(state, previewFor(state, play))).toEqual([]);
+  });
+});
+
+describe('isPackageCovered', () => {
+  const covered = (state: ReturnType<typeof quiet>, mode: Mode = play) =>
+    isPackageCovered(state, mode, previewFor(state, mode));
+
+  it('is false on an open street', () => {
+    expect(covered(quiet())).toBe(false);
+  });
+
+  it('is true under a cop, and under the sign on its next step', () => {
+    const { loot } = quiet();
+    const beside: [number, number] = [loot.x + 1, loot.y];
+    const cop = patrolOn('A', [beside, [loot.x, loot.y]]);
+    expect(covered({ ...quiet(), patrols: [cop] })).toBe(true);
+    expect(covered({ ...quiet(), patrols: [{ ...cop, index: 1, pos: loot }] })).toBe(true);
+    expect(covered({ ...quiet(), patrols: [{ ...cop, index: 1, pos: loot }], status: 'busted' })).toBe(true);
+  });
+
+  it('is true under the decoy targets while aiming', () => {
+    const state = createGame(1);
+    const target = legalDecoyTargets(state)[0]!;
+    expect(covered({ ...state, loot: target }, { kind: 'aim', cursor: target })).toBe(true);
   });
 });
 

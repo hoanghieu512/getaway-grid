@@ -1,4 +1,4 @@
-import { previewThreats, step } from '../engine/engine';
+import { legalDecoyTargets, previewThreats, step } from '../engine/engine';
 import { add, DELTA, DIRS, eq, key } from '../engine/geometry';
 import type { GameState, Patrol, Vec } from '../engine/types';
 import { visionMap } from '../engine/vision';
@@ -83,6 +83,14 @@ export function deadlyCells(state: GameState, preview: ReturnType<typeof preview
   if (state.status !== 'playing') return [];
   const cells = [...state.patrols, ...preview.patrols].map((p) => p.pos);
   return cells.filter((cell, i) => cells.findIndex((other) => eq(other, cell)) === i);
+}
+
+export function isPackageCovered(state: GameState, mode: Mode, preview: ReturnType<typeof previewThreats>): boolean {
+  const covers = [state.player, ...state.patrols.map((p) => p.pos), ...deadlyCells(state, preview)];
+  const decoy = activeDecoy(state);
+  if (decoy) covers.push(decoy);
+  if (mode.kind === 'aim') covers.push(mode.cursor, ...legalDecoyTargets(state));
+  return covers.some((cell) => eq(cell, state.loot));
 }
 
 const SPREAD_PAIR: readonly Vec[] = [

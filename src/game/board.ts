@@ -17,6 +17,7 @@ import {
   dangerCells,
   deadlyCells,
   errandOf,
+  isPackageCovered,
   patrolPlacements,
   previewFor,
   TILE,
@@ -91,7 +92,8 @@ export class Board {
         this.marks.add(this.text(at.x + 9, at.y + 8, String(cloud.turnsLeft), heavy(22)).setOrigin(0));
       }
     }
-    if (!s.hasLoot) this.sign('package', s.loot);
+    const packageCovered = isPackageCovered(s, mode, preview);
+    if (!s.hasLoot && !packageCovered) this.sign('package', s.loot);
     s.cameras.forEach((cam, i) => this.drawCamera(playing ? preview.cameras[i]! : cam));
     const decoy = activeDecoy(s);
     if (decoy) this.sign('decoy', decoy);
@@ -109,6 +111,7 @@ export class Board {
     }
     if (playing) this.drawPlates(s);
     if (mode.kind === 'aim') this.drawResponder(s, mode.cursor);
+    if (!s.hasLoot && packageCovered) this.drawPackageBadge(s.loot);
     this.previous = s;
   }
 
@@ -316,6 +319,15 @@ export class Board {
       label.setPosition(corner.x + 9, y + 2);
       this.marks.add([plate, label]);
     }
+  }
+
+  private drawPackageBadge(cell: Vec): void {
+    const at = cellCorner(cell);
+    const center = { x: at.x + TILE - 21, y: at.y + TILE - 21 };
+    const backing = this.scene.add.graphics();
+    backing.fillStyle(COLORS.ground).fillCircle(center.x, center.y, 25);
+    backing.lineStyle(3, COLORS.ink).strokeCircle(center.x, center.y, 25);
+    this.marks.add([backing, this.image('package', center.x, center.y).setScale(0.56 / DENSITY)]);
   }
 
   private drawTargets(targets: readonly Vec[], cursor: Vec): void {
