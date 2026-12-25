@@ -2,7 +2,7 @@ import { decoyResponder, previewThreats, scoreOf, step } from '../engine/engine'
 import { add, DELTA, DIRS, eq, key } from '../engine/geometry';
 import type { GameState, Patrol, Vec } from '../engine/types';
 import { visionMap } from '../engine/vision';
-import { toolReady, type Mode, type Tool } from './input';
+import { toolReady, type Button, type Mode } from './input';
 
 export const TILE = 60;
 export const BOARD_X = 24;
@@ -14,10 +14,24 @@ export const RING_RADIUS = 14;
 const OUTER_RING_RADIUS = 25;
 const RING_GAP = 5;
 const LOG_ENTRIES = 9;
+const BOARD_SIZE = 9 * TILE;
+const MIDDLE_ROW = 4;
+const END_HEIGHT = 228;
+const END_MARGIN = 6;
 
-export const TOOL_BUTTONS: readonly { tool: Tool; x: number; y: number; width: number; height: number }[] = [
-  { tool: 'smoke', x: PANEL_X, y: 184, width: 162, height: 40 },
-  { tool: 'decoy', x: PANEL_X + 174, y: 184, width: 162, height: 40 },
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+type ButtonRect<Id extends Button = Button> = Rect & { id: Id };
+
+export const PANEL_BUTTONS: readonly ButtonRect<'smoke' | 'decoy' | 'wait'>[] = [
+  { id: 'smoke', x: PANEL_X, y: 218, width: 112, height: 44 },
+  { id: 'decoy', x: PANEL_X + 118, y: 218, width: 112, height: 44 },
+  { id: 'wait', x: PANEL_X + 236, y: 218, width: 112, height: 44 },
 ];
 
 export const cellCorner = (v: Vec): Vec => ({ x: BOARD_X + v.x * TILE, y: BOARD_Y + v.y * TILE });
@@ -29,9 +43,26 @@ export const cellAt = (at: Vec): Vec => ({
   y: Math.floor((at.y - BOARD_Y) / TILE),
 });
 
-export function toolAt(at: Vec): Tool | null {
-  const hit = TOOL_BUTTONS.find((b) => at.x >= b.x && at.x < b.x + b.width && at.y >= b.y && at.y < b.y + b.height);
-  return hit?.tool ?? null;
+/** In the half of the board away from the crew, so that the place of a bust stays in sight. */
+export function endPanel(crew: Vec): Rect {
+  const top = crew.y > MIDDLE_ROW ? END_MARGIN : BOARD_SIZE - END_HEIGHT - END_MARGIN;
+  return { x: BOARD_X, y: BOARD_Y + top, width: BOARD_SIZE, height: END_HEIGHT };
+}
+
+export function endButtons(crew: Vec): ButtonRect<'retry' | 'new'>[] {
+  const panel = endPanel(crew);
+  const middle = panel.x + panel.width / 2;
+  const size = { y: panel.y + panel.height - 56, width: 160, height: 44 };
+  return [
+    { id: 'retry', x: middle - 172, ...size },
+    { id: 'new', x: middle + 12, ...size },
+  ];
+}
+
+export function buttonAt(at: Vec, state: GameState): Button | null {
+  const shown: readonly ButtonRect[] = state.status === 'playing' ? PANEL_BUTTONS : endButtons(state.player);
+  const hit = shown.find((b) => at.x >= b.x && at.x < b.x + b.width && at.y >= b.y && at.y < b.y + b.height);
+  return hit?.id ?? null;
 }
 
 export function previewFor(state: GameState, mode: Mode): ReturnType<typeof previewThreats> {
@@ -48,6 +79,13 @@ export function dangerCells(state: GameState, preview: ReturnType<typeof preview
   return state.tiles
     .flatMap((row, y) => row.map((_, x): Vec => ({ x, y })))
     .filter((cell) => watched.has(key(cell)));
+}
+
+/** Cells that end the run on contact: where a patrol stands now or will stand after the previewed step. */
+export function deadlyCells(state: GameState, preview: ReturnType<typeof previewThreats>): Vec[] {
+  if (state.status !== 'playing') return [];
+  const cells = [...state.patrols, ...preview.patrols].map((p) => p.pos);
+  return cells.filter((cell, i) => cells.findIndex((other) => eq(other, cell)) === i);
 }
 
 const SPREAD_PAIR: readonly Vec[] = [
@@ -85,13 +123,34 @@ export function ringRadii(patrols: readonly Patrol[], next: readonly Patrol[]): 
   });
 }
 
-export function toolButtons(state: GameState, mode: Mode) {
-  return TOOL_BUTTONS.map((b) => ({
+export function panelButtons(state: GameState, mode: Mode) {
+  const labels = {
+    smoke: `1 Smoke x${state.smokeCharges}`,
+    decoy: `2 Decoy x${state.decoyCharges}`,
+    wait: 'Space Wait',
+  };
+  return PANEL_BUTTONS.map((b) => ({
     ...b,
-    label: b.tool === 'smoke' ? `1 Smoke x${state.smokeCharges}` : `2 Decoy x${state.decoyCharges}`,
-    ready: toolReady(state, b.tool),
-    active: mode.kind === 'aim' && b.tool === 'decoy',
+    label: labels[b.id],
+    ready: b.id === 'wait' ? state.status === 'playing' : toolReady(state, b.id),
+    active: mode.kind === 'aim' && b.id === 'decoy',
   }));
+}
+
+/** Heat added by the turn that led from one state to the other. */
+export const heatGain = (before: GameState, after: GameState): number => after.heat - before.heat;
+
+export function heatPips(state: GameState): { filled: boolean; dispatch: boolean }[] {
+  return Array.from({ length: state.maxHeat }, (_, i) => ({
+    filled: i < state.heat,
+    dispatch: state.dispatchThresholds.includes(i + 1),
+  }));
+}
+
+export function dispatchNote(thresholds: readonly number[]): string {
+  if (thresholds.length === 0) return '';
+  const levels = [thresholds.slice(0, -1).join(', '), thresholds.at(-1)].filter(Boolean).join(' and ');
+  return `At ${levels} police react: close an exit, search for you, or call backup.`;
 }
 
 export function aimHint(state: GameState, mode: Mode): string {

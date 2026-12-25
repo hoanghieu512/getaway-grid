@@ -1,18 +1,22 @@
 import type * as Phaser from 'phaser';
 import type { GameState } from '../engine/types';
-import type { Mode, Tool } from './input';
+import type { Button, Mode } from './input';
 import { COLORS, TEXT } from './theme';
-import { aimHint, fitLog, logLines, PANEL_X, TOOL_BUTTONS, toolButtons } from './view';
+import { aimHint, dispatchNote, fitLog, heatPips, logLines, PANEL_BUTTONS, panelButtons, PANEL_X } from './view';
 
-const AIM_Y = 236;
-const LOG_LABEL_Y = 284;
-const LOG_Y = 306;
+const PIP_Y = 94;
+const DISPATCH_Y = 120;
+const OBJECTIVE_Y = 166;
+const AIM_Y = 272;
+const LOG_LABEL_Y = 314;
+const LOG_Y = 336;
 const CONTROLS_Y = 508;
 const WRAP = 336;
 
 export class Panel {
   private readonly g: Phaser.GameObjects.Graphics;
   private readonly status: Phaser.GameObjects.Text;
+  private readonly dispatch: Phaser.GameObjects.Text;
   private readonly objective: Phaser.GameObjects.Text;
   private readonly buttons: Phaser.GameObjects.Text[];
   private readonly aim: Phaser.GameObjects.Text;
@@ -24,9 +28,10 @@ export class Panel {
     this.g = scene.add.graphics();
     this.status = scene.add.text(PANEL_X, 26, '', { ...TEXT, fontSize: '16px', color: COLORS.dim });
     scene.add.text(PANEL_X, 72, 'HEAT', label);
-    this.objective = scene.add.text(PANEL_X, 130, '', { ...TEXT, fontSize: '16px', wordWrap: { width: WRAP } });
-    this.buttons = TOOL_BUTTONS.map((b) =>
-      scene.add.text(b.x + b.width / 2, b.y + b.height / 2, '', { ...TEXT, fontSize: '16px' }).setOrigin(0.5),
+    this.dispatch = scene.add.text(PANEL_X, DISPATCH_Y, '', { ...small, color: COLORS.dim });
+    this.objective = scene.add.text(PANEL_X, OBJECTIVE_Y, '', { ...TEXT, fontSize: '16px', wordWrap: { width: WRAP } });
+    this.buttons = PANEL_BUTTONS.map((b) =>
+      scene.add.text(b.x + b.width / 2, b.y + b.height / 2, '', { ...TEXT, fontSize: '14px' }).setOrigin(0.5),
     );
     this.aim = scene.add.text(PANEL_X, AIM_Y, '', { ...small, color: COLORS.gold });
     scene.add.text(PANEL_X, LOG_LABEL_Y, 'POLICE SCANNER', label);
@@ -46,20 +51,27 @@ export class Panel {
     );
   }
 
-  render(s: GameState, mode: Mode, hover: Tool | null): void {
+  render(s: GameState, mode: Mode, hover: Button | null): void {
     const g = this.g;
     g.clear();
-    for (let i = 0; i < s.maxHeat; i++) {
-      g.fillStyle(i < s.heat ? COLORS.watched : COLORS.wallEdge).fillRect(PANEL_X + i * 40, 94, 34, 18);
-    }
+    heatPips(s).forEach((pip, i) => {
+      const x = PANEL_X + i * 40;
+      g.fillStyle(pip.filled ? COLORS.watched : COLORS.wallEdge).fillRect(x, PIP_Y, 34, 18);
+      if (!pip.dispatch) return;
+      // A shape, so the police levels read without color vision.
+      const wedge = [x + 10, PIP_Y + 3, x + 24, PIP_Y + 3, x + 17, PIP_Y + 15] as const;
+      g.fillStyle(0xffffff).fillTriangle(...wedge);
+      g.lineStyle(2, COLORS.bg).strokeTriangle(...wedge);
+    });
 
     this.status.setText(`Turn ${s.turn}   Seed ${s.seed}`);
+    this.dispatch.setText(dispatchNote(s.dispatchThresholds));
     this.objective.setText(
       s.hasLoot ? 'Package secured. Reach a green exit.' : 'Grab the package (gold diamond), then reach a green exit.',
     );
 
-    toolButtons(s, mode).forEach((b, i) => {
-      const fill = !b.ready ? COLORS.buttonOff : hover === b.tool ? COLORS.buttonHover : COLORS.button;
+    panelButtons(s, mode).forEach((b, i) => {
+      const fill = !b.ready ? COLORS.buttonOff : hover === b.id ? COLORS.buttonHover : COLORS.button;
       g.fillStyle(fill).fillRect(b.x, b.y, b.width, b.height);
       const edge = b.active ? COLORS.aim : b.ready ? COLORS.patrol : COLORS.wallEdge;
       g.lineStyle(b.active ? 3 : 1, edge).strokeRect(b.x, b.y, b.width, b.height);

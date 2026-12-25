@@ -3,11 +3,15 @@ import { createGame, legalDecoyTargets, step } from '../src/engine/engine';
 import { eq, key, manhattan } from '../src/engine/geometry';
 import {
   actionForCell,
+  chooseSeed,
   commandForClick,
   commandForKey,
   firstCursor,
   hoverMode,
+  markFinished,
   moveCursor,
+  randomSeed,
+  readFinished,
   resolve,
   toolReady,
   type Mode,
@@ -97,10 +101,11 @@ describe('resolve', () => {
     expect(resolve(play, state, { kind: 'tool', tool: 'smoke' })).toEqual({ kind: 'act', action: { kind: 'smoke' } });
   });
 
-  it('opens aim mode on the legal cell nearest the crew', () => {
+  it('opens aim mode on the legal cell farthest from the crew', () => {
     const effect = resolve(play, state, { kind: 'tool', tool: 'decoy' });
-    const nearest = Math.min(...targets.map((t) => manhattan(t, state.player)));
-    const cursor = targets.find((t) => manhattan(t, state.player) === nearest)!;
+    const farthest = Math.max(...targets.map((t) => manhattan(t, state.player)));
+    const cursor = targets.find((t) => manhattan(t, state.player) === farthest)!;
+    expect(farthest).toBeGreaterThan(1);
     expect(effect).toEqual({ kind: 'mode', mode: { kind: 'aim', cursor } });
   });
 
@@ -151,6 +156,22 @@ describe('resolve', () => {
     expect(commandForClick(play, state, at(5, 5), null)).toBeNull();
   });
 
+  it('waits on the Wait button, and only cancels the aim with it', () => {
+    expect(commandForClick(play, state, at(10, 2), 'wait')).toEqual({ kind: 'act', action: { kind: 'wait' } });
+    const mode: Mode = { kind: 'aim', cursor: targets[0]! };
+    expect(commandForClick(mode, state, at(10, 2), 'wait')).toEqual({ kind: 'cancel' });
+  });
+
+  it('takes only Retry and New once the run is over', () => {
+    const over = { ...state, status: 'busted' as const };
+    expect(commandForClick(play, over, at(3, 6), 'retry')).toEqual({ kind: 'retry' });
+    expect(commandForClick(play, over, at(5, 6), 'new')).toEqual({ kind: 'new' });
+    for (const button of [null, 'wait', 'smoke', 'decoy'] as const) {
+      // A neighbour of the crew, so that only the end of the run stops the click.
+      expect(commandForClick(play, over, at(1, 4), button), String(button)).toBeNull();
+    }
+  });
+
   it('moves the cursor with the mouse over legal cells only', () => {
     const [first, second] = [targets[0]!, targets[1]!];
     const mode: Mode = { kind: 'aim', cursor: first };
@@ -172,8 +193,8 @@ describe('resolve', () => {
 describe('aim cursor', () => {
   const cells = [at(2, 2), at(4, 2), at(3, 1), at(5, 3), at(1, 3)];
 
-  it('starts on the nearest target, the first listed on a tie', () => {
-    expect(firstCursor([at(0, 2), at(2, 0), at(0, 1), at(1, 0)], at(0, 0))).toEqual(at(0, 1));
+  it('starts on the farthest target, the first listed on a tie', () => {
+    expect(firstCursor([at(0, 1), at(2, 0), at(0, 2), at(1, 0)], at(0, 0))).toEqual(at(2, 0));
     expect(firstCursor([], at(0, 0))).toBeUndefined();
   });
 
@@ -203,6 +224,56 @@ describe('aim cursor', () => {
         }
         expect(reached.map(key).sort(), `seed ${seed} from ${key(from)}`).toEqual(targets.map(key).sort());
       }
+    }
+  });
+});
+
+describe('chooseSeed', () => {
+  const random = () => 0.5;
+
+  it('starts a new player on seed 505, which builds a game', () => {
+    for (const search of ['', '?seed=', '?seed=abc', '?seed=0', '?seed=1.5', '?other=7']) {
+      expect(chooseSeed(search, false, random), search).toBe(505);
+    }
+    expect(createGame(505).seed).toBe(505);
+  });
+
+  it('draws a random seed once a run has been finished', () => {
+    expect(chooseSeed('', true, random)).toBe(50000);
+    expect(chooseSeed('?seed=-3', true, () => 0)).toBe(1);
+  });
+
+  it('lets a valid seed in the URL win', () => {
+    for (const finished of [false, true]) expect(chooseSeed('?seed=42', finished, random)).toBe(42);
+  });
+
+  it('keeps random seeds between 1 and 99999', () => {
+    expect(randomSeed(() => 0)).toBe(1);
+    expect(randomSeed(() => 0.999999999)).toBe(99999);
+  });
+});
+
+describe('finished-run flag', () => {
+  it('is unset for a new player and stays set after a run', () => {
+    const items = new Map<string, string>();
+    const storage = () => ({
+      getItem: (name: string) => items.get(name) ?? null,
+      setItem: (name: string, value: string) => void items.set(name, value),
+    });
+    expect(readFinished(storage)).toBe(false);
+    markFinished(storage);
+    expect(readFinished(storage)).toBe(true);
+    expect(items.size).toBe(1);
+  });
+
+  it('counts the player as new, without throwing, when storage is blocked', () => {
+    const refuse = (): never => {
+      throw new Error('SecurityError');
+    };
+    // Browsers refuse either the property itself or the calls on it.
+    for (const storage of [refuse, () => ({ getItem: refuse, setItem: refuse })]) {
+      expect(() => markFinished(storage)).not.toThrow();
+      expect(readFinished(storage)).toBe(false);
     }
   });
 });

@@ -7,6 +7,7 @@ import type { Mode } from './input';
 import {
   drawCamera,
   drawCrew,
+  drawDeadly,
   drawExit,
   drawNextRing,
   drawPackage,
@@ -16,11 +17,24 @@ import {
   drawWatched,
 } from './symbols';
 import { COLORS, TEXT } from './theme';
-import { cellCenter, cellCorner, dangerCells, patrolPlacements, previewFor, ringRadii, TILE } from './view';
+import {
+  cellCenter,
+  cellCorner,
+  dangerCells,
+  deadlyCells,
+  patrolPlacements,
+  previewFor,
+  ringRadii,
+  TILE,
+} from './view';
+
+// Above the end panel and under the title.
+const POPUP_DEPTH = 15;
 
 export class Board {
   private readonly g: Phaser.GameObjects.Graphics;
   private smokeLabels: Phaser.GameObjects.Text[] = [];
+  private popup: Phaser.GameObjects.Text | null = null;
 
   constructor(private readonly scene: Phaser.Scene) {
     this.g = scene.add.graphics();
@@ -66,7 +80,8 @@ export class Board {
       s.patrols.forEach((p, i) => {
         const now = cellCenter(p.pos);
         const next = cellCenter(preview.patrols[i]!.pos);
-        g.lineStyle(3, COLORS.patrol, 0.7).lineBetween(now.x, now.y, next.x, next.y);
+        g.lineStyle(6, COLORS.bg, 0.7).lineBetween(now.x, now.y, next.x, next.y);
+        g.lineStyle(3, COLORS.patrol).lineBetween(now.x, now.y, next.x, next.y);
       });
     }
 
@@ -86,7 +101,8 @@ export class Board {
       if (i >= 0) {
         const c = cellCenter(s.patrols[i]!.pos);
         const { offset, radius } = placements[i]!;
-        this.drawResponder({ x: c.x + offset.x, y: c.y + offset.y }, radius + 10);
+        // Close to the body: the responder's cell is deadly, and its border would hide wider brackets.
+        this.drawResponder({ x: c.x + offset.x, y: c.y + offset.y }, radius + 5);
       }
     }
 
@@ -104,7 +120,43 @@ export class Board {
     }
 
     if (mode.kind === 'aim') this.drawCursor(cellCorner(mode.cursor));
+    // Last, so that nothing on the cell hides it.
+    for (const cell of deadlyCells(s, preview)) {
+      const at = cellCorner(cell);
+      drawDeadly(g, at.x, at.y);
+    }
     this.labelSmoke(s);
+  }
+
+  popHeat(cell: Vec, amount: number): void {
+    this.clearPopup();
+    const at = cellCenter(cell);
+    const popup = this.scene.add
+      .text(at.x, at.y - 6, `+${amount}`, {
+        ...TEXT,
+        fontSize: '30px',
+        fontStyle: 'bold',
+        color: COLORS.bad,
+        stroke: '#0d0f14',
+        strokeThickness: 7,
+      })
+      .setOrigin(0.5)
+      .setDepth(POPUP_DEPTH);
+    this.popup = popup;
+    this.scene.tweens.add({
+      targets: popup,
+      y: popup.y - 24,
+      alpha: 0,
+      duration: 1000,
+      ease: 'Cubic.easeIn',
+      onComplete: () => popup.destroy(),
+    });
+  }
+
+  clearPopup(): void {
+    if (this.popup) this.scene.tweens.killTweensOf(this.popup);
+    this.popup?.destroy();
+    this.popup = null;
   }
 
   private drawTiles(s: GameState): void {
@@ -114,7 +166,9 @@ export class Board {
         const at = cellCorner({ x, y });
         if (t === 'wall') {
           g.fillStyle(COLORS.wall).fillRect(at.x, at.y, TILE, TILE);
-          g.lineStyle(1, COLORS.wallEdge).strokeRect(at.x + 0.5, at.y + 0.5, TILE - 1, TILE - 1);
+          // A lit top and a shaded foot make the block look raised.
+          g.fillStyle(COLORS.wallTop).fillRect(at.x, at.y, TILE, 7);
+          g.fillStyle(COLORS.bg).fillRect(at.x, at.y + TILE - 4, TILE, 4);
         } else {
           g.fillStyle(t === 'start' ? COLORS.start : COLORS.street).fillRect(at.x + 1, at.y + 1, TILE - 2, TILE - 2);
         }
@@ -125,14 +179,16 @@ export class Board {
   private drawTargets(targets: readonly Vec[]): void {
     for (const target of targets) {
       const at = cellCorner(target);
-      this.g.fillStyle(COLORS.aim, 0.12).fillRect(at.x + 5, at.y + 5, TILE - 10, TILE - 10);
-      this.g.lineStyle(2, COLORS.aim, 0.9).strokeRect(at.x + 5, at.y + 5, TILE - 10, TILE - 10);
+      this.g.fillStyle(COLORS.aim, 0.12).fillRect(at.x + 9, at.y + 9, TILE - 18, TILE - 18);
+      this.g.lineStyle(5, COLORS.bg, 0.8).strokeRect(at.x + 9, at.y + 9, TILE - 18, TILE - 18);
+      this.g.lineStyle(2, COLORS.aim).strokeRect(at.x + 9, at.y + 9, TILE - 18, TILE - 18);
     }
   }
 
   private drawCursor(at: Vec): void {
-    this.g.lineStyle(5, 0xffffff).strokeRect(at.x + 2, at.y + 2, TILE - 4, TILE - 4);
-    this.g.lineStyle(2, COLORS.aim).strokeRect(at.x + 2, at.y + 2, TILE - 4, TILE - 4);
+    // Inside the deadly border, which may share the cell.
+    this.g.lineStyle(5, 0xffffff).strokeRect(at.x + 10, at.y + 10, TILE - 20, TILE - 20);
+    this.g.lineStyle(2, COLORS.aim).strokeRect(at.x + 10, at.y + 10, TILE - 20, TILE - 20);
   }
 
   private drawResponder(center: Vec, half: number): void {
@@ -154,7 +210,7 @@ export class Board {
     this.smokeLabels = s.smoke.flatMap((cloud) =>
       cloud.cells.map((cell) => {
         const at = cellCorner(cell);
-        return this.scene.add.text(at.x + 5, at.y + 3, String(cloud.turnsLeft), {
+        return this.scene.add.text(at.x + 8, at.y + 7, String(cloud.turnsLeft), {
           ...TEXT,
           fontSize: '14px',
           fontStyle: 'bold',

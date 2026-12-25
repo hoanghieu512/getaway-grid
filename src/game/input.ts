@@ -1,10 +1,13 @@
 import { decoyResponder, legalDecoyTargets, step } from '../engine/engine';
 import { add, DELTA, DIRS, eq, manhattan } from '../engine/geometry';
+import { parseSeed } from '../engine/rng';
 import type { Action, Dir, GameState, Vec } from '../engine/types';
 
 export type Mode = { kind: 'title' } | { kind: 'play' } | { kind: 'aim'; cursor: Vec };
 
 export type Tool = 'smoke' | 'decoy';
+
+export type Button = Tool | 'wait' | 'retry' | 'new';
 
 export type Command =
   | { kind: 'act'; action: Action }
@@ -85,14 +88,15 @@ export function actionForCell(state: GameState, cell: Vec): Action | null {
   return dir ? { kind: 'move', dir } : null;
 }
 
-export function commandForClick(mode: Mode, state: GameState, cell: Vec, tool: Tool | null): Command | null {
+export function commandForClick(mode: Mode, state: GameState, cell: Vec, button: Button | null): Command | null {
   if (mode.kind === 'title') return { kind: 'start' };
+  if (state.status !== 'playing') return button === 'retry' || button === 'new' ? { kind: button } : null;
   if (mode.kind === 'aim') {
     if (decoyResponder(state, cell) === null) return { kind: 'cancel' };
     return { kind: 'act', action: { kind: 'decoy', target: cell } };
   }
-  if (tool) return { kind: 'tool', tool };
-  const action = actionForCell(state, cell);
+  if (button === 'smoke' || button === 'decoy') return { kind: 'tool', tool: button };
+  const action: Action | null = button === 'wait' ? { kind: 'wait' } : actionForCell(state, cell);
   return action ? { kind: 'act', action } : null;
 }
 
@@ -103,7 +107,8 @@ export function toolReady(state: GameState, tool: Tool): boolean {
 }
 
 export function firstCursor(targets: readonly Vec[], crew: Vec): Vec | undefined {
-  return [...targets].sort((a, b) => manhattan(a, crew) - manhattan(b, crew))[0];
+  // Farthest first, so that confirming at once does not call a patrol next to the crew.
+  return [...targets].sort((a, b) => manhattan(b, crew) - manhattan(a, crew))[0];
 }
 
 export function moveCursor(targets: readonly Vec[], cursor: Vec, dir: Dir): Vec {
@@ -145,5 +150,34 @@ export function resolve(mode: Mode, state: GameState, command: Command): Effect 
     }
     case 'confirm':
       return mode.kind === 'aim' ? { kind: 'act', action: { kind: 'decoy', target: mode.cursor } } : null;
+  }
+}
+
+const FIRST_RUN_SEED = 505;
+const FINISHED_KEY = 'getaway-grid:finished';
+
+export function randomSeed(random: () => number): number {
+  return 1 + Math.floor(random() * 99999);
+}
+
+export function chooseSeed(search: string, finishedBefore: boolean, random: () => number): number {
+  const fromUrl = parseSeed(new URLSearchParams(search).get('seed'));
+  return fromUrl ?? (finishedBefore ? randomSeed(random) : FIRST_RUN_SEED);
+}
+
+// Storage is passed as a getter because a blocked browser throws on the property access itself.
+export function readFinished(storage: () => Pick<Storage, 'getItem'>): boolean {
+  try {
+    return storage().getItem(FINISHED_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+export function markFinished(storage: () => Pick<Storage, 'setItem'>): void {
+  try {
+    storage().setItem(FINISHED_KEY, '1');
+  } catch {
+    // A player with blocked storage stays new.
   }
 }

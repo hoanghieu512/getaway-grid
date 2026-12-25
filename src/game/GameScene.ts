@@ -1,27 +1,32 @@
 import * as Phaser from 'phaser';
 import { createGame, step } from '../engine/engine';
-import { parseSeed } from '../engine/rng';
 import type { Action, GameState, Vec } from '../engine/types';
 import { Board } from './board';
 import { EndOverlay } from './end';
-import { commandForClick, commandForKey, hoverMode, resolve, type Command, type Mode, type Tool } from './input';
+import {
+  chooseSeed,
+  commandForClick,
+  commandForKey,
+  hoverMode,
+  markFinished,
+  randomSeed,
+  readFinished,
+  resolve,
+  type Button,
+  type Command,
+  type Mode,
+} from './input';
 import { Panel } from './panel';
 import { COLORS, TEXT } from './theme';
 import { createTitle } from './title';
-import { BOARD_X, cellAt, toolAt } from './view';
+import { BOARD_X, buttonAt, cellAt, heatGain } from './view';
 
-function seedFromUrl(): number {
-  return parseSeed(new URLSearchParams(window.location.search).get('seed')) ?? randomSeed();
-}
-
-function randomSeed(): number {
-  return 1 + Math.floor(Math.random() * 99999);
-}
+const storage = () => window.localStorage;
 
 export class GameScene extends Phaser.Scene {
   private state!: GameState;
   private mode: Mode = { kind: 'title' };
-  private hover: Tool | null = null;
+  private hover: Button | null = null;
   private board!: Board;
   private panel!: Panel;
   private end!: EndOverlay;
@@ -46,11 +51,12 @@ export class GameScene extends Phaser.Scene {
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onPointerDown(p));
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.onPointerMove(p));
 
-    this.newRun(seedFromUrl(), { kind: 'title' });
+    this.newRun(chooseSeed(window.location.search, readFinished(storage), Math.random), { kind: 'title' });
   }
 
   private newRun(seed: number, mode: Mode = { kind: 'play' }): void {
     this.cameras.main.resetFX();
+    this.board.clearPopup();
     this.state = createGame(seed);
     this.mode = mode;
     const url = new URL(window.location.href);
@@ -68,14 +74,14 @@ export class GameScene extends Phaser.Scene {
     // Touch does not set `button`; a macOS ctrl-click reports button 0 without primaryDown.
     if (!p.wasTouch && !(p.button === 0 && p.primaryDown)) return;
     const at = this.worldPoint(p);
-    const command = commandForClick(this.mode, this.state, cellAt(at), toolAt(at));
+    const command = commandForClick(this.mode, this.state, cellAt(at), buttonAt(at, this.state));
     if (command) this.run(command);
   }
 
   private onPointerMove(p: Phaser.Input.Pointer): void {
     const at = this.worldPoint(p);
     const mode = hoverMode(this.mode, this.state, cellAt(at));
-    const hover = toolAt(at);
+    const hover = buttonAt(at, this.state);
     if (mode === this.mode && hover === this.hover) return;
     this.mode = mode;
     this.hover = hover;
@@ -94,7 +100,7 @@ export class GameScene extends Phaser.Scene {
       case 'retry':
         return this.newRun(this.state.seed);
       case 'new':
-        return this.newRun(randomSeed());
+        return this.newRun(randomSeed(Math.random));
       case 'reject':
         return this.bump();
       case 'mode':
@@ -123,13 +129,17 @@ export class GameScene extends Phaser.Scene {
       this.cameras.main.shake(180, 0.008);
       this.cameras.main.flash(120, 255, 60, 60);
     }
+    if (after.status !== 'playing') markFinished(storage);
     this.render();
+    this.board.clearPopup();
+    const gain = heatGain(before, after);
+    if (gain > 0) this.board.popHeat(after.player, gain);
   }
 
   private render(): void {
     this.board.render(this.state, this.mode);
     this.panel.render(this.state, this.mode, this.hover);
-    this.end.render(this.state);
+    this.end.render(this.state, this.hover);
     this.title.setVisible(this.mode.kind === 'title');
   }
 }
