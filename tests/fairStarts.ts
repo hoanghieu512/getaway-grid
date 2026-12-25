@@ -34,15 +34,17 @@ const isFair = (s: GameState) =>
 const phaseName = (s: GameState) =>
   `loot ${s.loot.x},${s.loot.y} patrols ${s.patrols.map((p) => p.index)} cameras ${s.cameras.map((c) => c.index)}`;
 
-/** One loot spot per test file, so that the files run in parallel. */
-export function describeFairStarts(loot: Vec, fairCount: number): void {
-  describe(`fair starts with the loot at ${loot.x},${loot.y}`, () => {
+/** One half of one loot spot per test file, so that the files run in parallel. */
+export function describeFairStarts(loot: Vec, fairCount: number, half: 0 | 1): void {
+  describe(`fair starts with the loot at ${loot.x},${loot.y}, half ${half + 1} of 2`, () => {
     it('are all solvable without tools and the plans replay to an escape', () => {
       const starts = startingPhases(loot);
       expect(new Set(starts.map(phaseName)).size).toBe(384);
       const fair = starts.filter(isFair);
       expect(fair).toHaveLength(fairCount);
-      const failed = fair.filter((start) => {
+      const checked = fair.filter((_, i) => i % 2 === half);
+      expect(checked).toHaveLength(fairCount / 2);
+      const failed = checked.filter((start) => {
         const plan = solve(start);
         if (plan === null || plan.some((a) => a.kind !== 'move' && a.kind !== 'wait')) return true;
         return plan.reduce(step, start).status !== 'escaped';

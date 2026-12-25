@@ -1,71 +1,64 @@
 import type * as Phaser from 'phaser';
-import {
-  drawCamera,
-  drawCrew,
-  drawDeadly,
-  drawExit,
-  drawNextRing,
-  drawPackage,
-  drawPatrol,
-  drawSeal,
-  drawWatched,
-} from './symbols';
-import { COLORS, TEXT } from './theme';
-import { RING_RADIUS, TILE } from './view';
+import type { Drawing } from './art';
+import { COLORS, DENSITY, heavy, INK, sign } from './theme';
+import { HEIGHT, WIDTH } from './view';
 
-const DEPTH = 20;
-const WIDTH = 960;
-const HEIGHT = 640;
-const COLUMNS = [180, 380, 580, 780] as const;
-const ROW_1 = 210;
-const ROW_2 = 328;
+const LEFT = 54;
+const FULL = WIDTH - 2 * LEFT;
+const ROAD_Y = 366;
+const LEGEND: readonly { drawing: Drawing; label: string }[] = [
+  { drawing: 'you', label: 'You' },
+  { drawing: 'package', label: 'Package' },
+  { drawing: 'exit', label: 'Exit' },
+  { drawing: 'closed', label: 'Closed exit' },
+  { drawing: 'cop', label: 'Cop' },
+  { drawing: 'noEntry', label: "Cop's next step:\nnever go there" },
+  { drawing: 'camera', label: 'Camera' },
+  { drawing: 'watched', label: 'Stop here and\nyou are seen' },
+];
 
-/** The legend uses the board's own symbols, so it cannot drift from what it explains. */
 export function createTitle(scene: Phaser.Scene): Phaser.GameObjects.Container {
   const g = scene.add.graphics();
-  g.fillStyle(COLORS.bg).fillRect(0, 0, WIDTH, HEIGHT);
-  const text = (x: number, y: number, content: string, style: Phaser.Types.GameObjects.Text.TextStyle) =>
-    scene.add.text(x, y, content, { ...TEXT, align: 'center', ...style }).setOrigin(0.5);
-  // Anchored at the top, so that a second line grows downwards, away from the symbol.
-  const label = (x: number, y: number, content: string) =>
-    text(x, y + 40, content, { fontSize: '14px', color: COLORS.dim }).setOrigin(0.5, 0);
-  const half = TILE / 2;
-  const [first, second, third, fourth] = COLUMNS;
+  const parts: Phaser.GameObjects.GameObject[] = [g];
+  const text = (x: number, y: number, content: string, style: Phaser.Types.GameObjects.Text.TextStyle) => {
+    const t = scene.add.text(x, y, content, style);
+    parts.push(t);
+    return t;
+  };
+  g.fillStyle(COLORS.ground).fillRect(0, 0, WIDTH, HEIGHT);
 
-  drawCrew(g, first, ROW_1, false);
-  drawPackage(g, second, ROW_1);
-  g.lineStyle(3, COLORS.patrol, 0.7).lineBetween(third - half, ROW_1, third + half, ROW_1);
-  drawPatrol(g, third - half, ROW_1, 'E');
-  drawNextRing(g, third + half, ROW_1, RING_RADIUS);
-  drawCamera(g, fourth, ROW_1, 'E');
-  drawWatched(g, first - half, ROW_2 - half);
-  drawExit(g, second - half, ROW_2 - half, false);
-  drawExit(g, third - half, ROW_2 - half, true);
-  drawSeal(g, third - half, ROW_2 - half);
-  drawDeadly(g, fourth - half, ROW_2 - half);
+  g.fillStyle(COLORS.sign).fillRoundedRect(LEFT, 48, FULL, 288, 28);
+  g.lineStyle(7, COLORS.paint).strokeRoundedRect(LEFT + 14, 62, FULL - 28, 260, 17);
+  text(LEFT + 54, 66, 'GETAWAY GRID', heavy(118, INK.white));
+  text(LEFT + 58, 212, 'Grab the package, then reach a green exit.', sign(32, INK.white));
+  text(LEFT + 58, 258, "Touch a cop or hit heat 5 and you're busted.", sign(32, INK.white));
+  parts.push(scene.add.image(WIDTH - LEFT - 150, 192, 'exit').setScale(2.1 / DENSITY).setAngle(90));
 
-  return scene.add
-    .container(0, 0, [
-      g,
-      text(WIDTH / 2, 62, 'GETAWAY GRID', { fontSize: '48px', fontStyle: 'bold' }),
-      text(WIDTH / 2, 116, 'Grab the package, then reach a green exit.', { fontSize: '20px' }),
-      text(WIDTH / 2, 146, "Touch a cop or hit heat 5 and you're busted.", { fontSize: '20px' }),
-      label(first, ROW_1, 'You'),
-      label(second, ROW_1, 'Package'),
-      label(third, ROW_1, 'Cop, next step\n(both deadly)'),
-      label(fourth, ROW_1, 'Camera'),
-      label(first, ROW_2, 'Seen here: heat up'),
-      label(second, ROW_2, 'Exit'),
-      label(third, ROW_2, 'Closed exit'),
-      label(fourth, ROW_2, 'Never step here'),
-      text(WIDTH / 2, 434, 'Arrows, WASD or click to move. Space waits.', { fontSize: '16px' }),
-      text(
-        WIDTH / 2,
-        488,
-        '1 Smoke x1: hides you for 3 turns\n2 Decoy x1: lures the nearest cop to a cell you pick',
-        { fontSize: '16px', align: 'left', lineSpacing: 8 },
-      ),
-      text(WIDTH / 2, 566, 'Press any key or click to start', { fontSize: '22px', color: COLORS.gold }),
-    ])
-    .setDepth(DEPTH);
+  g.fillStyle(COLORS.ink).fillRoundedRect(LEFT, ROAD_Y, FULL, 246, 22);
+  g.fillStyle(COLORS.street).fillRoundedRect(LEFT + 12, ROAD_Y + 12, FULL - 24, 222, 12);
+  const step = (FULL - 24) / LEGEND.length;
+  LEGEND.forEach(({ drawing, label }, i) => {
+    const x = LEFT + 12 + step * (i + 0.5);
+    if (drawing === 'you') parts.push(scene.add.image(x, ROAD_Y + 86, 'youDisc').setScale(1.15 / DENSITY));
+    parts.push(scene.add.image(x, ROAD_Y + 86, drawing).setScale(1.15 / DENSITY));
+    if (drawing === 'cop') {
+      for (const light of ['lightRed', 'lightBlue'] as const) {
+        parts.push(scene.add.image(x, ROAD_Y + 86, light).setScale(1.15 / DENSITY));
+      }
+    }
+    text(x, ROAD_Y + 152, label, { ...sign(20, INK.white), align: 'center' }).setOrigin(0.5, 0);
+  });
+
+  text(LEFT, 652, 'Arrows, WASD or click to move. Space waits a turn.', sign(26));
+  text(LEFT, 706, '1   One smoke: hides you for 3 turns, counting this one.', sign(26));
+  text(LEFT, 746, '2   One decoy: lures the nearest cop to a cell you pick.', sign(26));
+
+  const start = { x: WIDTH - LEFT - 420, y: 650, width: 420, height: 138 };
+  g.fillStyle(COLORS.ink).fillRoundedRect(start.x, start.y, start.width, start.height, 20);
+  g.lineStyle(5, COLORS.ground).strokeRoundedRect(start.x + 9, start.y + 9, start.width - 18, start.height - 18, 13);
+  const middle = start.x + start.width / 2;
+  text(middle, start.y + 58, 'Start driving', heavy(44, INK.white)).setOrigin(0.5);
+  text(middle, start.y + 103, 'Press any key or click', sign(22, INK.yellow)).setOrigin(0.5);
+
+  return scene.add.container(0, 0, parts).setDepth(20);
 }

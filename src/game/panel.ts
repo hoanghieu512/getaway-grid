@@ -1,89 +1,122 @@
 import type * as Phaser from 'phaser';
+import { decoyResponder } from '../engine/engine';
 import type { GameState } from '../engine/types';
+import type { Drawing } from './art';
+import { dispatchNote, scannerLines, signText } from './copy';
 import type { Button, Mode } from './input';
-import { COLORS, TEXT } from './theme';
-import { aimHint, dispatchNote, fitLog, heatPips, logLines, PANEL_BUTTONS, panelButtons, PANEL_X } from './view';
+import { COLORS, DENSITY, heavy, INK, scanner, sign } from './theme';
+import { heatPips, PANEL_BUTTONS, panelButtons, PANEL_WIDTH, PANEL_X } from './view';
 
-const PIP_Y = 94;
-const DISPATCH_Y = 120;
-const OBJECTIVE_Y = 166;
-const AIM_Y = 272;
-const LOG_LABEL_Y = 314;
-const LOG_Y = 336;
-const CONTROLS_Y = 508;
-const WRAP = 336;
+const RIGHT = PANEL_X + PANEL_WIDTH;
+const HEAT_Y = 344;
+const HEAT_STEP = 98.5;
+const LOG_Y = 618;
+const LOG_LINES = 5;
+const ICONS: Record<(typeof PANEL_BUTTONS)[number]['id'], Drawing> = {
+  smoke: 'smokeIcon',
+  decoy: 'hornIcon',
+  wait: 'clockIcon',
+};
+const KEYS = { smoke: '1', decoy: '2', wait: 'Space' } as const;
+
+type Text = Phaser.GameObjects.Text;
 
 export class Panel {
   private readonly g: Phaser.GameObjects.Graphics;
-  private readonly status: Phaser.GameObjects.Text;
-  private readonly dispatch: Phaser.GameObjects.Text;
-  private readonly objective: Phaser.GameObjects.Text;
-  private readonly buttons: Phaser.GameObjects.Text[];
-  private readonly aim: Phaser.GameObjects.Text;
-  private readonly log: Phaser.GameObjects.Text;
+  private readonly first: { left: Text; right: Text };
+  private readonly second: Text;
+  private readonly heat: Text;
+  private readonly turn: Text;
+  private readonly note: Text;
+  private readonly seed: Text;
+  private readonly pips: Text[] = [];
+  private readonly buttons: { label: Text; icon: Phaser.GameObjects.Image; key: Text }[];
+  private readonly log: Text[];
 
   constructor(scene: Phaser.Scene) {
-    const small = { ...TEXT, fontSize: '13px', lineSpacing: 4, wordWrap: { width: WRAP } };
-    const label = { ...TEXT, fontSize: '14px', color: COLORS.dim };
+    const text = (x: number, y: number, style: Phaser.Types.GameObjects.Text.TextStyle, content = '') =>
+      scene.add.text(x, y, content, style);
     this.g = scene.add.graphics();
-    this.status = scene.add.text(PANEL_X, 26, '', { ...TEXT, fontSize: '16px', color: COLORS.dim });
-    scene.add.text(PANEL_X, 72, 'HEAT', label);
-    this.dispatch = scene.add.text(PANEL_X, DISPATCH_Y, '', { ...small, color: COLORS.dim });
-    this.objective = scene.add.text(PANEL_X, OBJECTIVE_Y, '', { ...TEXT, fontSize: '16px', wordWrap: { width: WRAP } });
-    this.buttons = PANEL_BUTTONS.map((b) =>
-      scene.add.text(b.x + b.width / 2, b.y + b.height / 2, '', { ...TEXT, fontSize: '14px' }).setOrigin(0.5),
-    );
-    this.aim = scene.add.text(PANEL_X, AIM_Y, '', { ...small, color: COLORS.gold });
-    scene.add.text(PANEL_X, LOG_LABEL_Y, 'POLICE SCANNER', label);
-    this.log = scene.add.text(PANEL_X, LOG_Y, '', small);
-    scene.add.text(
-      PANEL_X,
-      CONTROLS_Y,
-      [
-        'Arrows/WASD move   Space wait',
-        'Click a neighbour cell to move',
-        '1 smoke   2 decoy (or click a button)',
-        'Aim: Enter/Space/click, Esc/2 cancel',
-        'R retry seed   N new seed',
-        'Hatched red: watched after your move',
-      ],
-      { ...small, color: COLORS.dim },
-    );
+    text(PANEL_X + 32, 57, heavy(47, INK.white), 'GETAWAY GRID');
+    this.first = {
+      left: text(PANEL_X + 32, 134, sign(28, INK.white)),
+      right: text(RIGHT - 32, 134, sign(28, INK.white)).setOrigin(1, 0),
+    };
+    this.second = text(PANEL_X + 32, 178, sign(28, INK.white));
+    this.heat = text(PANEL_X, 256, heavy(29));
+    this.turn = text(RIGHT, 263, sign(21)).setOrigin(1, 0);
+    this.note = text(PANEL_X, 416, sign(18));
+    this.buttons = PANEL_BUTTONS.map((b) => ({
+      icon: scene.add.image(b.x + b.width / 2 + (b.id === 'wait' ? 30 : 8), b.y + 54, ICONS[b.id]).setScale(0.9 / DENSITY),
+      label: text(b.x + b.width / 2, b.y + 113, sign(23, INK.white)).setOrigin(0.5),
+      key: text(b.x + 23, b.y + 17, sign(18), KEYS[b.id]),
+    }));
+    text(PANEL_X + 24, LOG_Y + 20, scanner(18, INK.white), 'POLICE SCANNER');
+    this.log = Array.from({ length: LOG_LINES }, (_, i) => text(PANEL_X + 24, LOG_Y + 52 + i * 27, scanner(18)));
+    text(PANEL_X, 832, sign(20), 'R  Retry');
+    text(PANEL_X + 112, 832, sign(20), 'N  New run');
+    this.seed = text(RIGHT, 832, sign(20)).setOrigin(1, 0);
   }
 
   render(s: GameState, mode: Mode, hover: Button | null): void {
     const g = this.g;
     g.clear();
-    heatPips(s).forEach((pip, i) => {
-      const x = PANEL_X + i * 40;
-      g.fillStyle(pip.filled ? COLORS.watched : COLORS.wallEdge).fillRect(x, PIP_Y, 34, 18);
-      if (!pip.dispatch) return;
-      // A shape, so the police levels read without color vision.
-      const wedge = [x + 10, PIP_Y + 3, x + 24, PIP_Y + 3, x + 17, PIP_Y + 15] as const;
-      g.fillStyle(0xffffff).fillTriangle(...wedge);
-      g.lineStyle(2, COLORS.bg).strokeTriangle(...wedge);
-    });
-
-    this.status.setText(`Turn ${s.turn}   Seed ${s.seed}`);
-    this.dispatch.setText(dispatchNote(s.dispatchThresholds));
-    this.objective.setText(
-      s.hasLoot ? 'Package secured. Reach a green exit.' : 'Grab the package (gold diamond), then reach a green exit.',
-    );
+    this.drawSign(s, mode);
+    this.drawHeat(s);
+    this.turn.setText(`Turn ${s.turn}`);
+    this.seed.setText(`Seed ${s.seed}`);
+    this.note.setText(dispatchNote(s.dispatchThresholds));
 
     panelButtons(s, mode).forEach((b, i) => {
-      const fill = !b.ready ? COLORS.buttonOff : hover === b.id ? COLORS.buttonHover : COLORS.button;
-      g.fillStyle(fill).fillRect(b.x, b.y, b.width, b.height);
-      const edge = b.active ? COLORS.aim : b.ready ? COLORS.patrol : COLORS.wallEdge;
-      g.lineStyle(b.active ? 3 : 1, edge).strokeRect(b.x, b.y, b.width, b.height);
-      this.buttons[i]!.setText(b.label).setColor(b.ready ? COLORS.text : COLORS.off);
+      const { label, icon, key } = this.buttons[i]!;
+      const lit = b.ready || b.active;
+      g.fillStyle(lit && hover === b.id ? COLORS.buttonHover : COLORS.ink, lit ? 1 : 0.35);
+      g.fillRoundedRect(b.x, b.y, b.width, b.height, 16);
+      if (lit) {
+        g.lineStyle(b.active ? 7 : 4, b.active ? COLORS.paint : COLORS.ground);
+        g.strokeRoundedRect(b.x + 7, b.y + 7, b.width - 14, b.height - 14, 11);
+      }
+      g.fillStyle(COLORS.ground, lit ? 1 : 0.6).fillRoundedRect(b.x + 14, b.y + 14, key.width + 18, 27, 5);
+      label.setText(b.label).setAlpha(lit ? 1 : 0.85);
+      icon.setAlpha(lit ? 1 : 0.6);
     });
 
-    this.aim.setText(aimHint(s, mode));
-    this.log.setText(
-      fitLog(logLines(s), (text) => {
-        this.log.setText(text);
-        return this.log.y + this.log.height <= CONTROLS_Y - 8;
-      }),
-    );
+    g.fillStyle(COLORS.ink).fillRoundedRect(PANEL_X, LOG_Y, PANEL_WIDTH, 196, 12);
+    const lines = scannerLines(s).reverse();
+    this.log.forEach((text, i) => {
+      const line = lines[i];
+      text.setText(line ? `${String(line.turn).padStart(2, '0')}  ${line.text}` : '');
+      if (line) text.setColor(line.color);
+    });
+  }
+
+  private drawSign(s: GameState, mode: Mode): void {
+    const g = this.g;
+    g.fillStyle(COLORS.sign).fillRoundedRect(PANEL_X, 40, PANEL_WIDTH, 196, 18);
+    g.lineStyle(5, COLORS.paint).strokeRoundedRect(PANEL_X + 9, 49, PANEL_WIDTH - 18, 178, 11);
+    g.fillStyle(COLORS.paint).fillRect(PANEL_X + 32, 118, PANEL_WIDTH - 64, 4);
+    const text = signText(s, mode.kind === 'aim' ? decoyResponder(s, mode.cursor) : null);
+    this.first.left.setText(text.first.left);
+    this.first.right.setText(text.first.right);
+    this.second.setText(text.second);
+  }
+
+  private drawHeat(s: GameState): void {
+    const g = this.g;
+    this.heat.setText(`Heat ${Math.min(s.heat, s.maxHeat)} of ${s.maxHeat}`);
+    heatPips(s).forEach((pip, i) => {
+      const x = PANEL_X + 44 + i * HEAT_STEP;
+      const last = i === s.maxHeat - 1;
+      g.fillStyle(COLORS.ink).fillCircle(x, HEAT_Y, 44);
+      g.fillStyle(pip.filled ? COLORS.stop : COLORS.paint).fillCircle(x, HEAT_Y, 40);
+      if (pip.filled) g.fillStyle(COLORS.paint).fillCircle(x, HEAT_Y, 28);
+      if (pip.dispatch) g.fillStyle(COLORS.ink).fillTriangle(x, 393, x - 10, 406, x + 10, 406);
+      if (last) {
+        g.lineStyle(9, COLORS.ink);
+        g.lineBetween(x - 12, HEAT_Y - 12, x + 12, HEAT_Y + 12).lineBetween(x + 12, HEAT_Y - 12, x - 12, HEAT_Y + 12);
+      } else {
+        this.pips[i] ??= this.g.scene.add.text(x, HEAT_Y + 5, String(i + 1), heavy(38)).setOrigin(0.5);
+      }
+    });
   }
 }

@@ -1,34 +1,42 @@
 export const COLORS = {
-  bg: 0x0d0f14,
-  wall: 0x1c2030,
-  wallEdge: 0x2a3046,
-  wallTop: 0x3c4463,
-  street: 0x656e88,
-  start: 0x8a93ad,
-  exit: 0x2fbf71,
-  exitBlocked: 0xd64545,
-  watched: 0xff2a2a,
-  hatch: 0xffa8a8,
-  smoke: 0xb9c2d6,
-  smokePuff: 0xf0f3fa,
-  loot: 0xf5c542,
-  crew: 0xff8a3d,
-  patrol: 0x4da3ff,
-  detour: 0xffffff,
-  deadly: 0xffffff,
-  noEntry: 0xd50000,
-  camera: 0xc77dff,
-  aim: 0x5ff5e1,
-  responder: 0xffe866,
-  button: 0x2f4670,
-  buttonHover: 0x41609a,
-  buttonOff: 0x1c2030,
-  text: '#e8ecf4',
-  dim: '#8b93a7',
-  off: '#5a6174',
-  gold: '#f5c542',
-  good: '#2fbf71',
-  bad: '#ff4d4d',
-};
+  ground: 0xffc800,
+  ink: 0x17181a,
+  wall: 0xd5d8da,
+  roof: 0xbcc1c5,
+  roofDark: 0x9aa1a6,
+  street: 0x3b3e43,
+  paint: 0xffffff,
+  sign: 0x00703c,
+  stop: 0xd2202f,
+  guide: 0x1f5fbf,
+  buttonHover: 0x3b3e43,
+} as const;
 
-export const TEXT = { fontFamily: 'ui-monospace, Menlo, monospace', color: COLORS.text };
+export const INK = {
+  ink: '#17181a',
+  white: '#ffffff',
+  yellow: '#ffc800',
+  amber: '#ffb000',
+  alert: '#ff7a6b',
+  good: '#7fe0a8',
+  off: '#8d9196',
+} as const;
+
+const SIGN_FACE = 'Overpass';
+const SCANNER_FACE = 'Overpass Mono';
+
+export const FONTS = [`700 20px "${SIGN_FACE}"`, `900 20px "${SIGN_FACE}"`, `600 20px "${SCANNER_FACE}"`];
+
+export const DENSITY = 2;
+
+const face = (family: string, weight: number, size: number, color: string) => ({
+  fontFamily: `"${family}", sans-serif`,
+  fontStyle: String(weight),
+  fontSize: `${size}px`,
+  color,
+  resolution: DENSITY,
+});
+
+export const sign = (size: number, color: string = INK.ink) => face(SIGN_FACE, 700, size, color);
+export const heavy = (size: number, color: string = INK.ink) => face(SIGN_FACE, 900, size, color);
+export const scanner = (size: number, color: string = INK.amber) => face(SCANNER_FACE, 600, size, color);

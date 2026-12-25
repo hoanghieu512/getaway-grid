@@ -1,154 +1,137 @@
 import type * as Phaser from 'phaser';
 import { decoyResponder, legalDecoyTargets } from '../engine/engine';
-import { eq } from '../engine/geometry';
-import type { GameState, Vec } from '../engine/types';
+import { add, DELTA, dirBetween, eq, manhattan } from '../engine/geometry';
+import type { Camera, Dir, GameState, Patrol, Vec } from '../engine/types';
 import { cameraFacing, patrolFacing } from '../engine/vision';
+import type { Drawing } from './art';
+import { copPlate, exitSide } from './copy';
 import type { Mode } from './input';
+import { COLORS, DENSITY, heavy, INK, sign } from './theme';
 import {
-  drawCamera,
-  drawCrew,
-  drawDeadly,
-  drawExit,
-  drawNextRing,
-  drawPackage,
-  drawPatrol,
-  drawSeal,
-  drawSmoke,
-  drawWatched,
-} from './symbols';
-import { COLORS, TEXT } from './theme';
-import {
+  activeDecoy,
+  BOARD_SIZE,
+  BOARD_X,
+  BOARD_Y,
   cellCenter,
   cellCorner,
   dangerCells,
   deadlyCells,
+  errandOf,
   patrolPlacements,
   previewFor,
-  ringRadii,
   TILE,
 } from './view';
 
-// Above the end panel and under the title.
-const POPUP_DEPTH = 15;
+type Container = Phaser.GameObjects.Container;
+
+const ANGLE: Record<Dir, number> = { N: 0, E: 90, S: 180, W: 270 };
+const SIDE: Record<string, Dir> = { top: 'N', right: 'E', bottom: 'S', left: 'W' };
+const DRIVE_MS = 170;
+const ERRAND = {
+  lured: { text: 'LURED', fill: COLORS.ground, color: INK.ink },
+  hunting: { text: 'HUNTING', fill: COLORS.stop, color: INK.white },
+} as const;
+
+const DEPTH = { ground: 0, signs: 1, cars: 2, marks: 3, popup: 15 } as const;
+
+interface Cop {
+  body: Container;
+  car: Container;
+  lights: Phaser.GameObjects.Image[];
+}
 
 export class Board {
-  private readonly g: Phaser.GameObjects.Graphics;
-  private smokeLabels: Phaser.GameObjects.Text[] = [];
+  private readonly ground: Phaser.GameObjects.Graphics;
+  private readonly signs: Container;
+  private readonly marks: Container;
+  private readonly crew: Container;
+  private readonly crewCar: Phaser.GameObjects.Image;
+  private cops = new Map<string, Cop>();
   private popup: Phaser.GameObjects.Text | null = null;
+  private previous: GameState | null = null;
 
-  constructor(private readonly scene: Phaser.Scene) {
-    this.g = scene.add.graphics();
+  constructor(
+    private readonly scene: Phaser.Scene,
+    private readonly calm: boolean,
+  ) {
+    this.ground = scene.add.graphics().setDepth(DEPTH.ground);
+    this.signs = scene.add.container().setDepth(DEPTH.signs);
+    this.marks = scene.add.container().setDepth(DEPTH.marks);
+    this.crewCar = this.image('you', 0, 0);
+    this.crew = scene.add.container(0, 0, [this.image('youDisc', 0, 0), this.crewCar]).setDepth(DEPTH.cars + 0.5);
+  }
+
+  reset(state: GameState): void {
+    this.clearPopup();
+    this.scene.tweens.killTweensOf(this.crew);
+    this.crew.setAlpha(1);
+    this.crewCar.setAngle(ANGLE.E);
+    for (const cop of this.cops.values()) this.removeCop(cop);
+    this.cops.clear();
+    this.previous = null;
+    this.drawGround(state);
   }
 
   render(s: GameState, mode: Mode): void {
-    const g = this.g;
     const playing = s.status === 'playing';
     const preview = previewFor(s, mode);
-    g.clear();
+    const moved = this.previous !== s;
+    this.signs.removeAll(true);
+    this.marks.removeAll(true);
 
-    this.drawTiles(s);
+    for (const cell of dangerCells(s, preview)) this.sign('watched', cell);
     for (const e of s.exits) {
-      const at = cellCorner(e.pos);
-      drawExit(g, at.x, at.y, e.blocked);
+      if (!e.blocked) this.sign('exit', e.pos).setAngle(ANGLE[SIDE[exitSide(s, e.pos)]!]);
+      else this.closeExit(e.pos, moved && this.previous !== null && !this.wasBlocked(e.id));
     }
-    for (const cell of s.smoke.flatMap((cloud) => cloud.cells)) {
-      const at = cellCorner(cell);
-      drawSmoke(g, at.x, at.y);
-    }
-    for (const cell of dangerCells(s, preview)) {
-      const at = cellCorner(cell);
-      drawWatched(g, at.x, at.y);
-    }
-    // Drawn after the tint so a sealed exit stays marked.
-    for (const e of s.exits.filter((exit) => exit.blocked)) {
-      const at = cellCorner(e.pos);
-      drawSeal(g, at.x, at.y);
-    }
-    if (mode.kind === 'aim') this.drawTargets(legalDecoyTargets(s));
-
-    if (!s.hasLoot) {
-      const c = cellCenter(s.loot);
-      drawPackage(g, c.x, c.y);
-    }
-
-    s.cameras.forEach((cam, i) => {
-      const c = cellCenter(cam.pos);
-      drawCamera(g, c.x, c.y, cameraFacing(playing ? preview.cameras[i]! : cam));
-    });
-
-    if (playing) {
-      s.patrols.forEach((p, i) => {
-        const now = cellCenter(p.pos);
-        const next = cellCenter(preview.patrols[i]!.pos);
-        g.lineStyle(6, COLORS.bg, 0.7).lineBetween(now.x, now.y, next.x, next.y);
-        g.lineStyle(3, COLORS.patrol).lineBetween(now.x, now.y, next.x, next.y);
-      });
-    }
-
-    const pc = cellCenter(s.player);
-    drawCrew(g, pc.x, pc.y, s.hasLoot);
-
-    const placements = patrolPlacements(s.patrols, s.player);
-    s.patrols.forEach((p, i) => {
-      const c = cellCenter(p.pos);
-      const { offset, radius } = placements[i]!;
-      drawPatrol(g, c.x + offset.x, c.y + offset.y, patrolFacing(p), radius, p.detour.length > 0);
-    });
-
-    if (mode.kind === 'aim') {
-      const id = decoyResponder(s, mode.cursor);
-      const i = s.patrols.findIndex((p) => p.id === id);
-      if (i >= 0) {
-        const c = cellCenter(s.patrols[i]!.pos);
-        const { offset, radius } = placements[i]!;
-        // Close to the body: the responder's cell is deadly, and its border would hide wider brackets.
-        this.drawResponder({ x: c.x + offset.x, y: c.y + offset.y }, radius + 5);
+    for (const cloud of s.smoke) {
+      for (const cell of cloud.cells) {
+        this.sign('smoke', cell);
+        const at = cellCorner(cell);
+        this.marks.add(this.text(at.x + 9, at.y + 8, String(cloud.turnsLeft), heavy(22)).setOrigin(0));
       }
     }
+    if (!s.hasLoot) this.sign('package', s.loot);
+    s.cameras.forEach((cam, i) => this.drawCamera(playing ? preview.cameras[i]! : cam));
+    const decoy = activeDecoy(s);
+    if (decoy) this.sign('decoy', decoy);
 
-    if (playing) {
-      const radii = ringRadii(s.patrols, preview.patrols);
-      preview.patrols.forEach((p, i) => {
-        const c = cellCenter(p.pos);
-        drawNextRing(g, c.x, c.y, radii[i]!);
-      });
-      // Drawn after the crew, which would otherwise hide a lethal landing marker.
-      if (preview.patrols.some((p) => eq(p.pos, s.player))) {
-        g.lineStyle(6, 0xffffff).strokeCircle(pc.x, pc.y, 27);
-        g.lineStyle(3, COLORS.patrol).strokeCircle(pc.x, pc.y, 27);
-      }
-    }
+    if (mode.kind === 'aim') this.drawTargets(legalDecoyTargets(s), mode.cursor);
+    if (playing) this.drawNextSteps(s.patrols, preview.patrols);
 
-    if (mode.kind === 'aim') this.drawCursor(cellCorner(mode.cursor));
-    // Last, so that nothing on the cell hides it.
+    this.driveCrew(s, moved);
+    this.driveCops(s, moved);
+
     for (const cell of deadlyCells(s, preview)) {
+      if (!eq(cell, s.player) && !s.patrols.some((p) => eq(p.pos, cell))) continue;
       const at = cellCorner(cell);
-      drawDeadly(g, at.x, at.y);
+      this.marks.add(this.image('noEntry', at.x + TILE - 15, at.y + 15).setScale(0.34 / DENSITY));
     }
-    this.labelSmoke(s);
+    if (playing) this.drawPlates(s);
+    if (mode.kind === 'aim') this.drawResponder(s, mode.cursor);
+    this.previous = s;
   }
 
   popHeat(cell: Vec, amount: number): void {
     this.clearPopup();
     const at = cellCenter(cell);
     const popup = this.scene.add
-      .text(at.x, at.y - 6, `+${amount}`, {
-        ...TEXT,
-        fontSize: '30px',
-        fontStyle: 'bold',
-        color: COLORS.bad,
-        stroke: '#0d0f14',
-        strokeThickness: 7,
+      .text(at.x, at.y - 58, `+${amount} heat`, {
+        ...heavy(26, INK.white),
+        backgroundColor: '#d2202f',
+        padding: { left: 12, right: 12, top: 7, bottom: 2 },
       })
       .setOrigin(0.5)
-      .setDepth(POPUP_DEPTH);
+      .setDepth(DEPTH.popup);
+    if (popup.y < BOARD_Y + 20) popup.setY(at.y + 58);
+    popup.setX(Math.max(BOARD_X + popup.width / 2, Math.min(BOARD_X + BOARD_SIZE - popup.width / 2, popup.x)));
     this.popup = popup;
     this.scene.tweens.add({
       targets: popup,
-      y: popup.y - 24,
+      y: popup.y - (this.calm ? 0 : 16),
       alpha: 0,
-      duration: 1000,
-      ease: 'Cubic.easeIn',
+      delay: 700,
+      duration: 500,
       onComplete: () => popup.destroy(),
     });
   }
@@ -159,65 +142,247 @@ export class Board {
     this.popup = null;
   }
 
-  private drawTiles(s: GameState): void {
-    const g = this.g;
-    s.tiles.forEach((row, y) => {
-      row.forEach((t, x) => {
-        const at = cellCorner({ x, y });
-        if (t === 'wall') {
-          g.fillStyle(COLORS.wall).fillRect(at.x, at.y, TILE, TILE);
-          // A lit top and a shaded foot make the block look raised.
-          g.fillStyle(COLORS.wallTop).fillRect(at.x, at.y, TILE, 7);
-          g.fillStyle(COLORS.bg).fillRect(at.x, at.y + TILE - 4, TILE, 4);
-        } else {
-          g.fillStyle(t === 'start' ? COLORS.start : COLORS.street).fillRect(at.x + 1, at.y + 1, TILE - 2, TILE - 2);
-        }
+  private image(name: Drawing, x: number, y: number): Phaser.GameObjects.Image {
+    return this.scene.add.image(x, y, name).setScale(1 / DENSITY);
+  }
+
+  private text(x: number, y: number, content: string, style: Phaser.Types.GameObjects.Text.TextStyle) {
+    return this.scene.add.text(x, y, content, style).setOrigin(0.5);
+  }
+
+  private sign(name: Drawing, cell: Vec): Phaser.GameObjects.Image {
+    const at = cellCenter(cell);
+    const image = this.image(name, at.x, at.y);
+    this.signs.add(image);
+    return image;
+  }
+
+  private wasBlocked(id: string): boolean {
+    return this.previous?.exits.some((e) => e.id === id && e.blocked) ?? false;
+  }
+
+  private closeExit(cell: Vec, now: boolean): void {
+    const barrier = this.sign('closed', cell);
+    if (!now || this.calm) return;
+    barrier.setScale(1.7 / DENSITY).setAlpha(0);
+    this.scene.tweens.add({
+      targets: barrier,
+      scale: 1 / DENSITY,
+      alpha: 1,
+      duration: 260,
+      ease: 'Quart.easeIn',
+    });
+  }
+
+  private drawCamera(cam: Camera): void {
+    const at = cellCenter(cam.pos);
+    const facing = cameraFacing(cam);
+    const next = cam.dirs[(cam.index + 1) % cam.dirs.length]!;
+    this.sign('camera', cam.pos);
+    const place = (name: Drawing, dir: Dir, distance: number) => {
+      const d = DELTA[dir];
+      this.signs.add(this.image(name, at.x + d.x * distance, at.y + d.y * distance).setAngle(ANGLE[dir]));
+    };
+    place('look', facing, 40);
+    if (next !== facing) place('lookNext', next, 38);
+  }
+
+  private drawNextSteps(patrols: readonly Patrol[], next: readonly Patrol[]): void {
+    const route = this.scene.add.graphics();
+    this.signs.add(route);
+    patrols.forEach((p, i) => {
+      const from = cellCenter(p.pos);
+      const to = cellCenter(next[i]!.pos);
+      route.lineStyle(8, COLORS.stop).lineBetween(from.x, from.y, to.x, to.y);
+    });
+    for (const n of next) this.sign('noEntry', n.pos);
+  }
+
+  private driveCrew(s: GameState, moved: boolean): void {
+    const at = cellCenter(s.player);
+    this.crewCar.setTexture(s.hasLoot ? 'youLoaded' : 'you');
+    if (!moved) return;
+    this.scene.tweens.killTweensOf(this.crew);
+    const from = this.previous;
+    if (!from) {
+      this.crew.setPosition(at.x, at.y);
+      return;
+    }
+    if (!eq(from.player, s.player)) this.crewCar.setAngle(ANGLE[dirBetween(from.player, s.player)]);
+    this.drive(this.crew, at, cellCenter(from.player), () => {
+      if (s.status === 'escaped') this.leave(s);
+    });
+  }
+
+  private leave(s: GameState): void {
+    if (this.calm) return;
+    const d = DELTA[SIDE[exitSide(s, s.player)]!];
+    this.scene.tweens.add({
+      targets: this.crew,
+      x: this.crew.x + d.x * TILE * 1.4,
+      y: this.crew.y + d.y * TILE * 1.4,
+      alpha: 0,
+      duration: 420,
+      ease: 'Quad.easeIn',
+    });
+  }
+
+  private drive(target: Container, to: Vec, from: Vec, done?: () => void): void {
+    this.scene.tweens.killTweensOf(target);
+    if (this.calm) {
+      target.setPosition(to.x, to.y);
+      done?.();
+      return;
+    }
+    target.setPosition(from.x, from.y);
+    this.scene.tweens.add({
+      targets: target,
+      x: to.x,
+      y: to.y,
+      duration: DRIVE_MS,
+      ease: 'Quart.easeOut',
+      onComplete: () => done?.(),
+    });
+  }
+
+  private driveCops(s: GameState, moved: boolean): void {
+    const placements = patrolPlacements(s.patrols, s.player);
+    s.patrols.forEach((p, i) => {
+      const { offset, scale } = placements[i]!;
+      const to = add(cellCenter(p.pos), offset);
+      let cop = this.cops.get(p.id);
+      if (!cop) {
+        cop = this.addCop();
+        cop.body.setPosition(to.x, to.y);
+        this.cops.set(p.id, cop);
+      }
+      cop.body.setScale(scale).setDepth(eq(p.pos, s.player) ? DEPTH.marks : DEPTH.cars);
+      cop.car.setAngle(ANGLE[patrolFacing(p)]);
+      if (!moved) return;
+      const before = this.previous?.patrols.find((q) => q.id === p.id);
+      const near = before && manhattan(before.pos, p.pos) === 1;
+      if (near) this.drive(cop.body, to, cellCenter(before.pos));
+      else {
+        this.scene.tweens.killTweensOf(cop.body);
+        cop.body.setPosition(to.x, to.y);
+      }
+      this.flashLights(cop, s.status === 'busted' || errandOf(s, p) === 'hunting');
+    });
+  }
+
+  private addCop(): Cop {
+    const lights = [this.image('lightRed', 0, 0), this.image('lightBlue', 0, 0)];
+    const car = this.scene.add.container(0, 0, [this.image('cop', 0, 0), ...lights]);
+    const body = this.scene.add.container(0, 0, [car]).setDepth(DEPTH.cars);
+    return { body, car, lights };
+  }
+
+  private removeCop(cop: Cop): void {
+    this.scene.tweens.killTweensOf([cop.body, ...cop.lights]);
+    cop.body.destroy(true);
+  }
+
+  private flashLights(cop: Cop, on: boolean): void {
+    this.scene.tweens.killTweensOf(cop.lights);
+    for (const light of cop.lights) light.setAlpha(1);
+    if (!on || this.calm) return;
+    cop.lights.forEach((light, i) => {
+      this.scene.tweens.add({
+        targets: light,
+        alpha: 0.15,
+        duration: 260,
+        delay: i * 260,
+        yoyo: true,
+        repeat: -1,
       });
     });
   }
 
-  private drawTargets(targets: readonly Vec[]): void {
+  private drawPlates(s: GameState): void {
+    const row = new Map<string, number>();
+    for (const p of s.patrols) {
+      const errand = errandOf(s, p);
+      const look = errand ? ERRAND[errand] : { text: '', fill: COLORS.ink, color: INK.white };
+      const corner = cellCorner(p.pos);
+      const place = `${p.pos.x},${p.pos.y}`;
+      const stacked = row.get(place) ?? 0;
+      row.set(place, stacked + 1);
+      const label = this.text(0, 0, `${copPlate(p.id)} ${look.text}`.trim(), sign(15, look.color)).setOrigin(0, 0.5);
+      const width = label.width + 12;
+      const y = corner.y + TILE - 12 - stacked * 20;
+      const plate = this.scene.add.graphics();
+      plate.fillStyle(look.fill).fillRoundedRect(corner.x + 3, y - 10, width, 20, 4);
+      plate.lineStyle(2, COLORS.ink).strokeRoundedRect(corner.x + 3, y - 10, width, 20, 4);
+      label.setPosition(corner.x + 9, y + 2);
+      this.marks.add([plate, label]);
+    }
+  }
+
+  private drawTargets(targets: readonly Vec[], cursor: Vec): void {
+    const g = this.scene.add.graphics();
+    this.signs.add(g);
     for (const target of targets) {
       const at = cellCorner(target);
-      this.g.fillStyle(COLORS.aim, 0.12).fillRect(at.x + 9, at.y + 9, TILE - 18, TILE - 18);
-      this.g.lineStyle(5, COLORS.bg, 0.8).strokeRect(at.x + 9, at.y + 9, TILE - 18, TILE - 18);
-      this.g.lineStyle(2, COLORS.aim).strokeRect(at.x + 9, at.y + 9, TILE - 18, TILE - 18);
+      g.fillStyle(COLORS.guide, 0.55).fillRoundedRect(at.x + 11, at.y + 11, TILE - 22, TILE - 22, 8);
+      g.lineStyle(4, COLORS.paint).strokeRoundedRect(at.x + 11, at.y + 11, TILE - 22, TILE - 22, 8);
     }
+    this.sign('decoy', cursor);
+    const at = cellCorner(cursor);
+    const frame = this.scene.add.graphics();
+    frame.lineStyle(10, COLORS.ink).strokeRoundedRect(at.x + 3, at.y + 3, TILE - 6, TILE - 6, 10);
+    frame.lineStyle(5, COLORS.paint).strokeRoundedRect(at.x + 3, at.y + 3, TILE - 6, TILE - 6, 10);
+    this.marks.add(frame);
   }
 
-  private drawCursor(at: Vec): void {
-    // Inside the deadly border, which may share the cell.
-    this.g.lineStyle(5, 0xffffff).strokeRect(at.x + 10, at.y + 10, TILE - 20, TILE - 20);
-    this.g.lineStyle(2, COLORS.aim).strokeRect(at.x + 10, at.y + 10, TILE - 20, TILE - 20);
+  private drawResponder(s: GameState, cursor: Vec): void {
+    const cop = s.patrols.find((p) => p.id === decoyResponder(s, cursor));
+    if (!cop) return;
+    const at = cellCorner(cop.pos);
+    const frame = this.scene.add.graphics();
+    frame.lineStyle(10, COLORS.ink).strokeRoundedRect(at.x + 3, at.y + 3, TILE - 6, TILE - 6, 10);
+    frame.lineStyle(5, COLORS.ground).strokeRoundedRect(at.x + 3, at.y + 3, TILE - 6, TILE - 6, 10);
+    this.marks.addAt(frame, 0);
   }
 
-  private drawResponder(center: Vec, half: number): void {
-    const g = this.g;
-    const arm = half / 2;
-    g.lineStyle(4, COLORS.responder);
-    for (const sx of [1, -1]) {
-      for (const sy of [1, -1]) {
-        const x = center.x - sx * half;
-        const y = center.y - sy * half;
-        g.lineBetween(x, y, x + sx * arm, y);
-        g.lineBetween(x, y, x, y + sy * arm);
-      }
+  private drawGround(s: GameState): void {
+    const g = this.ground;
+    const wall = (x: number, y: number) => (s.tiles[y]?.[x] ?? 'wall') === 'wall';
+    const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < s.width && y < s.height;
+    g.clear();
+    g.fillStyle(COLORS.ink).fillRoundedRect(BOARD_X - 14, BOARD_Y - 14, BOARD_SIZE + 28, BOARD_SIZE + 28, 22);
+    g.fillStyle(COLORS.street).fillRect(BOARD_X, BOARD_Y, BOARD_SIZE, BOARD_SIZE);
+    s.tiles.forEach((line, y) => {
+      line.forEach((_, x) => {
+        if (wall(x, y)) return;
+        const c = cellCenter({ x, y });
+        g.fillStyle(COLORS.paint, 0.5);
+        for (const along of [22, 50]) {
+          if (inside(x + 1, y) && !wall(x + 1, y)) g.fillRect(c.x + along - 6, c.y - 2, 16, 4);
+          if (inside(x, y + 1) && !wall(x, y + 1)) g.fillRect(c.x - 2, c.y + along - 6, 4, 16);
+        }
+      });
+    });
+    s.tiles.forEach((line, y) => {
+      line.forEach((_, x) => {
+        if (!wall(x, y)) return;
+        const at = cellCorner({ x, y });
+        g.fillStyle(COLORS.wall).fillRect(at.x, at.y, TILE, TILE);
+        this.drawRoof(at, (x * 5 + y * 3) % 4);
+      });
+    });
+  }
+
+  private drawRoof(at: Vec, kind: number): void {
+    const g = this.ground;
+    if (kind === 0) {
+      g.fillStyle(COLORS.roof).fillRect(at.x + 20, at.y + 22, 48, 44);
+      g.fillStyle(COLORS.roofDark).fillRect(at.x + 28, at.y + 30, 14, 14);
+    } else if (kind === 1) {
+      g.fillStyle(COLORS.roof).fillCircle(at.x + 44, at.y + 44, 17);
+      g.fillStyle(COLORS.roofDark).fillCircle(at.x + 44, at.y + 44, 7);
+    } else if (kind === 2) {
+      g.fillStyle(COLORS.roof);
+      for (const y of [27, 41, 55]) g.fillRect(at.x + 18, at.y + y, 52, 6);
     }
-  }
-
-  private labelSmoke(s: GameState): void {
-    for (const label of this.smokeLabels) label.destroy();
-    this.smokeLabels = s.smoke.flatMap((cloud) =>
-      cloud.cells.map((cell) => {
-        const at = cellCorner(cell);
-        return this.scene.add.text(at.x + 8, at.y + 7, String(cloud.turnsLeft), {
-          ...TEXT,
-          fontSize: '14px',
-          fontStyle: 'bold',
-          stroke: '#0d0f14',
-          strokeThickness: 4,
-        });
-      }),
-    );
   }
 }

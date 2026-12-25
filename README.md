@@ -20,7 +20,7 @@ Controls:
 - `2` aims a decoy: pick a highlighted cell, and the nearest patrol leaves its route to check it.
 - `R` retries the seed, `N` starts a new one.
 
-Hatched red cells are watched after your next move. A no-entry badge marks the cells where a patrol stands or is about to stand: stepping there ends the run. Every sighting raises the heat; at heat 2, 3 and 4 the police director answers with a roadblock, a sweep or backup, and at 5 you are busted.
+The board speaks in road signs. A yellow box junction is watched after your next move. A no-entry sign marks a cell where a patrol stands or is about to stand: driving there ends the run. A green sign is an open exit, a red and white barrier a closed one. The yellow arrow on a camera shows where it looks after your next move, the white one where it turns after that. Every sighting raises the heat; at heat 2, 3 and 4 the police director answers with a roadblock, a sweep or backup, and at 5 you are busted.
 
 ## Develop
 
@@ -33,15 +33,19 @@ npm run build     # static build in dist/
 ## Layout
 
 - `src/engine/`: pure TypeScript rules (no Phaser): seeded setup, turn resolution, vision, police director, BFS solver.
-- `src/game/`: Phaser scene that renders state and sends actions.
+- `src/game/`: Phaser scene that renders state and sends actions. `art.ts` holds every drawing as SVG, `copy.ts` every sentence about a run.
 - `tests/`: Vitest tests.
 - `docs/superpowers/`: design and plans.
+
+## Credits
+
+Typefaces: Overpass and Overpass Mono, SIL Open Font License 1.1, bundled through Fontsource. All drawings are original.
 
 ## AI tools and models used
 
 | Tool / model | What it did |
 |---|---|
-| Claude Code (Claude Opus 5.5, Opus 5.6) | Design, first prototype, tests, solver, review of every change |
+| Claude Code (Claude Opus 5.5, Opus 5.6) | Design, first prototype, tests, solver, road-sign interface and its drawings, review of every change |
 | Junie CLI (GPT-6.2 Sol) | Independent code review of the first prototype |
 | Junie CLI (Claude Sonnet 5.6) | Implementation work from written task packets |
 

@@ -69,6 +69,8 @@ export type EventKind =
   | 'escaped'
   | 'busted';
 
+export type BustCause = 'ran_into' | 'stepped_into' | 'caught' | 'heat';
+
 /** Structured evidence/event log entry: the single source of truth for heat, police and radio. */
 export interface GameEvent {
   readonly turn: number;
@@ -76,6 +78,7 @@ export interface GameEvent {
   readonly text: string;
   readonly at?: Vec;
   readonly by?: string;
+  readonly cause?: BustCause;
 }
 
 export interface GameState {

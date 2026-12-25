@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import { createGame, step } from '../engine/engine';
 import type { Action, GameState, Vec } from '../engine/types';
+import type { Drawing } from './art';
 import { Board } from './board';
 import { EndOverlay } from './end';
 import {
@@ -17,9 +18,9 @@ import {
   type Mode,
 } from './input';
 import { Panel } from './panel';
-import { COLORS, TEXT } from './theme';
+import { COLORS, DENSITY } from './theme';
 import { createTitle } from './title';
-import { BOARD_X, buttonAt, cellAt, heatGain } from './view';
+import { buttonAt, cellAt, heatGain, HEIGHT, WIDTH } from './view';
 
 const storage = () => window.localStorage;
 
@@ -32,16 +33,19 @@ export class GameScene extends Phaser.Scene {
   private end!: EndOverlay;
   private title!: Phaser.GameObjects.Container;
 
-  constructor() {
+  private readonly calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  constructor(private readonly drawings: ReadonlyMap<Drawing, HTMLImageElement>) {
     super('game');
   }
 
   create(): void {
-    this.cameras.main.setBackgroundColor(COLORS.bg);
-    this.board = new Board(this);
-    this.add.text(BOARD_X, 22, 'GETAWAY GRID', { ...TEXT, fontSize: '28px', fontStyle: 'bold' });
+    for (const [name, image] of this.drawings) this.textures.addImage(name, image);
+    this.cameras.main.setBackgroundColor(COLORS.ground);
+    this.cameras.main.setZoom(DENSITY).centerOn(WIDTH / 2, HEIGHT / 2);
     this.panel = new Panel(this);
-    this.end = new EndOverlay(this);
+    this.board = new Board(this, this.calm);
+    this.end = new EndOverlay(this, this.calm);
     this.title = createTitle(this);
 
     // Phaser only captures unmodified presses, so browser shortcuts still work.
@@ -56,8 +60,8 @@ export class GameScene extends Phaser.Scene {
 
   private newRun(seed: number, mode: Mode = { kind: 'play' }): void {
     this.cameras.main.resetFX();
-    this.board.clearPopup();
     this.state = createGame(seed);
+    this.board.reset(this.state);
     this.mode = mode;
     const url = new URL(window.location.href);
     url.searchParams.set('seed', String(seed));
@@ -112,7 +116,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private bump(): void {
-    this.cameras.main.shake(80, 0.003);
+    if (!this.calm) this.cameras.main.shake(140, 0.004);
   }
 
   private act(action: Action): void {
@@ -125,9 +129,9 @@ export class GameScene extends Phaser.Scene {
     this.state = after;
     this.mode = { kind: 'play' };
     const fresh = after.events.slice(before.events.length);
-    if (fresh.some((e) => e.kind === 'camera_spotted' || e.kind === 'patrol_spotted' || e.kind === 'busted')) {
-      this.cameras.main.shake(180, 0.008);
-      this.cameras.main.flash(120, 255, 60, 60);
+    if (!this.calm && fresh.some((e) => e.kind === 'camera_spotted' || e.kind === 'patrol_spotted' || e.kind === 'busted')) {
+      this.cameras.main.shake(180, 0.006);
+      this.cameras.main.flash(140, 210, 32, 47);
     }
     if (after.status !== 'playing') markFinished(storage);
     this.render();

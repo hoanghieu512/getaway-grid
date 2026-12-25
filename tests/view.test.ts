@@ -1,32 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { createGame, decoyResponder, legalDecoyTargets, previewThreats, step } from '../src/engine/engine';
+import { createGame, legalDecoyTargets, previewThreats, step } from '../src/engine/engine';
 import { key } from '../src/engine/geometry';
 import { visionMap } from '../src/engine/vision';
 import type { Mode } from '../src/game/input';
 import { COLORS } from '../src/game/theme';
 import {
-  aimHint,
+  activeDecoy,
   buttonAt,
   cellAt,
   cellCenter,
   cellCorner,
   dangerCells,
   deadlyCells,
-  dispatchNote,
   endButtons,
   endPanel,
-  endSummary,
-  fitLog,
+  errandOf,
   heatGain,
   heatPips,
-  logLines,
   PANEL_BUTTONS,
   panelButtons,
-  PATROL_RADIUS,
+  PANEL_WIDTH,
+  PANEL_X,
   patrolPlacements,
   previewFor,
-  RING_RADIUS,
-  ringRadii,
   TILE,
 } from '../src/game/view';
 import { at, cameraAt, patrolOn, quiet, wait } from './helpers';
@@ -54,8 +50,8 @@ describe('layout', () => {
       expect(buttonAt(at(middle.x, b.y - 1), state)).toBeNull();
       expect(buttonAt(at(middle.x, b.y + b.height), state)).toBeNull();
       expect(buttonAt(middle, over)).toBeNull();
-      expect(b.x).toBeGreaterThanOrEqual(600);
-      expect(b.x + b.width).toBeLessThanOrEqual(960);
+      expect(b.x).toBeGreaterThanOrEqual(PANEL_X);
+      expect(b.x + b.width).toBeLessThanOrEqual(PANEL_X + PANEL_WIDTH);
     }
     PANEL_BUTTONS.slice(1).forEach((b, i) => {
       expect(PANEL_BUTTONS[i]!.x + PANEL_BUTTONS[i]!.width).toBeLessThan(b.x);
@@ -111,10 +107,13 @@ describe('colors', () => {
     return (high! + 0.05) / (low! + 0.05);
   };
 
-  it('sets streets and the entry apart from walls', () => {
+  it('sets streets apart from walls, and white text apart from the signs behind it', () => {
     expect(contrast(0xffffff, 0x000000)).toBeCloseTo(21);
-    expect(contrast(COLORS.street, COLORS.wall)).toBeGreaterThanOrEqual(3);
-    expect(contrast(COLORS.start, COLORS.wall)).toBeGreaterThanOrEqual(3);
+    expect(contrast(COLORS.street, COLORS.wall)).toBeGreaterThanOrEqual(4.5);
+    for (const behind of [COLORS.sign, COLORS.stop, COLORS.ink]) {
+      expect(contrast(COLORS.paint, behind)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrast(COLORS.ink, COLORS.ground)).toBeGreaterThanOrEqual(4.5);
   });
 });
 
@@ -200,14 +199,6 @@ describe('heat', () => {
       true,
     ]);
   });
-
-  it('says what police do at those thresholds', () => {
-    const rest = 'police react: close an exit, search for you, or call backup.';
-    expect(dispatchNote([2, 3, 4])).toBe(`At 2, 3 and 4 ${rest}`);
-    expect(dispatchNote([1, 6])).toBe(`At 1 and 6 ${rest}`);
-    expect(dispatchNote([3])).toBe(`At 3 ${rest}`);
-    expect(dispatchNote([])).toBe('');
-  });
 });
 
 describe('dangerCells', () => {
@@ -250,8 +241,8 @@ describe('patrol drawing', () => {
 
   it('centres a patrol that has its cell to itself', () => {
     expect(patrolPlacements([unit('A', 1, 1), unit('B', 2, 1)], at(5, 5))).toEqual([
-      { offset: at(0, 0), radius: PATROL_RADIUS },
-      { offset: at(0, 0), radius: PATROL_RADIUS },
+      { offset: at(0, 0), scale: 1 },
+      { offset: at(0, 0), scale: 1 },
     ]);
   });
 
@@ -260,30 +251,36 @@ describe('patrol drawing', () => {
       const patrols = ['A', 'B', 'C'].slice(0, count).map((id) => unit(id, 1, 1));
       const placed = patrolPlacements(patrols, at(5, 5));
       placed.forEach((a, i) => {
-        for (const b of placed.slice(i + 1)) expect(apart(a.offset, b.offset)).toBeGreaterThan(a.radius);
+        expect(a.scale).toBeLessThan(1);
+        for (const b of placed.slice(i + 1)) expect(apart(a.offset, b.offset)).toBeGreaterThan(30);
       });
     }
   });
 
   it('moves a patrol off centre when it stands on the crew', () => {
     const [placed] = patrolPlacements([unit('A', 1, 1)], at(1, 1));
-    expect(apart(placed!.offset, at(0, 0))).toBeGreaterThan(placed!.radius);
+    expect(apart(placed!.offset, at(0, 0))).toBeGreaterThan(30);
   });
 
-  it('keeps the next-cell ring outside the body of a holding patrol', () => {
-    const moving = patrolOn('A', [
-      [1, 1],
-      [2, 1],
-    ]);
-    const holding = { ...moving, detour: [at(1, 1)] };
-    expect(ringRadii([moving], [{ ...moving, pos: at(2, 1) }])).toEqual([RING_RADIUS]);
-    expect(ringRadii([holding], [holding])[0]).toBeGreaterThan(PATROL_RADIUS);
+  it('tells a lured patrol from a hunting one, by its latest order', () => {
+    const cop = { ...unit('Unit 7', 1, 1), detour: [at(2, 1)] };
+    const lure = { turn: 1, kind: 'decoy_used' as const, text: '', by: 'Unit 7', at: at(2, 1) };
+    const hunt = { turn: 2, kind: 'sweep' as const, text: '', by: 'Unit 7', at: at(3, 1) };
+    const state = { ...quiet(), patrols: [cop] };
+    expect(errandOf({ ...state, events: [lure] }, cop)).toBe('lured');
+    expect(errandOf({ ...state, events: [lure, hunt] }, cop)).toBe('hunting');
+    expect(errandOf({ ...state, events: [lure] }, { ...cop, detour: [] })).toBeNull();
   });
 
-  it('gives rings on the same next cell different radii', () => {
-    const next = [unit('A', 2, 1), unit('B', 2, 1)];
-    const [a, b] = ringRadii([unit('A', 1, 1), unit('B', 3, 1)], next);
-    expect(a).not.toBe(b);
+  it('shows the thrown decoy only while it draws a patrol', () => {
+    const start = createGame(1);
+    expect(activeDecoy(start)).toBeNull();
+    const target = legalDecoyTargets(start)[0]!;
+    let state = step(start, { kind: 'decoy', target });
+    expect(activeDecoy(state)).toEqual(target);
+    for (let i = 0; i < 40 && state.status === 'playing'; i++) state = { ...step(state, wait), heat: 0 };
+    expect(state.status).toBe('playing');
+    expect(activeDecoy(state)).toBeNull();
   });
 });
 
@@ -291,79 +288,23 @@ describe('panel', () => {
   it('shows live charges and marks tools that cannot be used', () => {
     const state = createGame(1);
     expect(panelButtons(state, play).map((b) => [b.label, b.ready, b.active])).toEqual([
-      ['1 Smoke x1', true, false],
-      ['2 Decoy x1', true, false],
-      ['Space Wait', true, false],
+      ['Smoke x1', true, false],
+      ['Decoy x1', true, false],
+      ['Wait', true, false],
     ]);
     const smoked = step(state, { kind: 'smoke' });
     expect(panelButtons(smoked, play).map((b) => [b.label, b.ready])).toEqual([
-      ['1 Smoke x0', false],
-      ['2 Decoy x1', true],
-      ['Space Wait', true],
+      ['Smoke x0', false],
+      ['Decoy x1', true],
+      ['Wait', true],
     ]);
     const over = { ...state, status: 'escaped' as const };
     expect(panelButtons(over, play).map((b) => b.ready)).toEqual([false, false, false]);
   });
 
-  it('names the patrol that will answer while aiming', () => {
+  it('lights the decoy plate while aiming', () => {
     const state = createGame(1);
-    const cursor = legalDecoyTargets(state)[0]!;
-    const mode: Mode = { kind: 'aim', cursor };
-    expect(aimHint(state, mode)).toContain(`${decoyResponder(state, cursor)} will check it`);
+    const mode: Mode = { kind: 'aim', cursor: legalDecoyTargets(state)[0]! };
     expect(panelButtons(state, mode).map((b) => b.active)).toEqual([false, true, false]);
-    expect(aimHint(state, play)).toBe('');
-  });
-
-  it('keeps the latest nine log entries, stamped with their turn', () => {
-    const state = quiet();
-    const events = Array.from({ length: 12 }, (_, turn) => ({ turn, kind: 'start' as const, text: `e${turn}` }));
-    const lines = logLines({ ...state, events });
-    expect(lines).toHaveLength(9);
-    expect(lines[0]).toBe('[03] e3');
-    expect(lines.at(-1)).toBe('[11] e11');
-  });
-
-  it('drops the oldest log lines until the rest fits, never the newest', () => {
-    const fitsTwo = (text: string) => text.split('\n').length <= 2;
-    expect(fitLog(['a', 'b', 'c', 'd'], fitsTwo)).toBe('c\nd');
-    expect(fitLog(['a', 'b'], fitsTwo)).toBe('a\nb');
-    expect(fitLog(['a', 'b'], () => false)).toBe('b');
-    expect(fitLog([], () => false)).toBe('');
-  });
-});
-
-describe('endSummary', () => {
-  it('is null while the run is on', () => {
-    expect(endSummary(createGame(1))).toBeNull();
-  });
-
-  it('gives the last event as the cause of a bust', () => {
-    const state = {
-      ...quiet(),
-      patrols: [
-        patrolOn('Unit 7', [
-          [1, 4],
-          [0, 4],
-        ]),
-      ],
-    };
-    const busted = step(state, wait);
-    expect(endSummary(busted)).toEqual({
-      escaped: false,
-      title: 'BUSTED',
-      cause: 'Unit 7 walked right into the crew. Busted.',
-      stats: 'Score 0   Turns 1   Heat 0\nR retry this seed   N new seed',
-    });
-  });
-
-  it('shows the score of a getaway and no cause', () => {
-    const state = { ...quiet(), player: at(7, 4), hasLoot: true };
-    const escaped = step(state, { kind: 'move', dir: 'E' });
-    expect(endSummary(escaped)).toEqual({
-      escaped: true,
-      title: 'GOT AWAY',
-      cause: '',
-      stats: 'Score 990   Turns 1   Heat 0\nR retry this seed   N new seed',
-    });
   });
 });

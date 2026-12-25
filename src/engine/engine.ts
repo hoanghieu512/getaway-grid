@@ -8,8 +8,9 @@ import type { Action, Camera, Exit, GameEvent, GameState, Patrol, SmokeCloud, Ti
 import { validateLevel } from './validate';
 import { visionMap } from './vision';
 
-const HEAT_BY_CAMERA = 1;
-const HEAT_BY_PATROL = 2;
+export const HEAT_BY_CAMERA = 1;
+export const HEAT_BY_PATROL = 2;
+export const SCORE = { base: 1000, perTurn: 10, perHeat: 100, floor: 100 } as const;
 const TOOL_CHARGES = 1;
 const SMOKE_TURNS = 3;
 const DECOY_RANGE = 4;
@@ -234,7 +235,7 @@ export function step(state: GameState, action: Action): GameState {
   const bumped = patrolAt(s.patrols, s.player);
   if (bumped) {
     s.status = 'busted';
-    log({ kind: 'busted', at: s.player, by: bumped.id, text: `Ran straight into ${bumped.id}. Busted.` });
+    log({ kind: 'busted', at: s.player, by: bumped.id, cause: 'ran_into', text: `Ran straight into ${bumped.id}. Busted.` });
     return s;
   }
 
@@ -256,7 +257,13 @@ export function step(state: GameState, action: Action): GameState {
   const caught = patrolAt(s.patrols, s.player);
   if (caught) {
     s.status = 'busted';
-    log({ kind: 'busted', at: s.player, by: caught.id, text: `${caught.id} walked right into the crew. Busted.` });
+    log({
+      kind: 'busted',
+      at: s.player,
+      by: caught.id,
+      cause: action.kind === 'move' ? 'stepped_into' : 'caught',
+      text: `${caught.id} walked right into the crew. Busted.`,
+    });
     return s;
   }
 
@@ -275,7 +282,7 @@ export function step(state: GameState, action: Action): GameState {
 
   if (s.heat >= s.maxHeat) {
     s.status = 'busted';
-    log({ kind: 'busted', at: s.player, text: `Heat ${s.heat}: every unit converges. Busted.` });
+    log({ kind: 'busted', at: s.player, cause: 'heat', text: `Heat ${s.heat}: every unit converges. Busted.` });
     return s;
   }
 
@@ -288,5 +295,5 @@ export function step(state: GameState, action: Action): GameState {
 
 export function scoreOf(state: GameState): number {
   if (state.status !== 'escaped') return 0;
-  return Math.max(100, 1000 - 10 * state.turn - 100 * state.heat);
+  return Math.max(SCORE.floor, SCORE.base - SCORE.perTurn * state.turn - SCORE.perHeat * state.heat);
 }
