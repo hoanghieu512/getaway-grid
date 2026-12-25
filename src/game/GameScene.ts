@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
-import { createGame, step } from '../engine/engine';
+import { step } from '../engine/engine';
+import { startRun } from '../engine/generator';
 import type { Action, GameState, Vec } from '../engine/types';
 import type { Drawing } from './art';
 import { Board } from './board';
@@ -60,7 +61,7 @@ export class GameScene extends Phaser.Scene {
 
   private newRun(seed: number, mode: Mode = { kind: 'play' }): void {
     this.cameras.main.resetFX();
-    this.state = createGame(seed);
+    this.state = startRun(seed);
     this.board.reset(this.state);
     this.mode = mode;
     const url = new URL(window.location.href);

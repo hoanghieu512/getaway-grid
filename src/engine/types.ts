@@ -83,6 +83,7 @@ export interface GameEvent {
 
 export interface GameState {
   seed: number;
+  block: string;
   turn: number;
   width: number;
   height: number;

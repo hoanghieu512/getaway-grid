@@ -65,7 +65,7 @@ export class Board {
     this.clearPopup();
     this.scene.tweens.killTweensOf(this.crew);
     this.crew.setAlpha(1);
-    this.crewCar.setAngle(ANGLE.E);
+    this.crewCar.setAngle(ANGLE[SIDE[exitSide(state, state.player)]!] + 180);
     for (const cop of this.cops.values()) this.removeCop(cop);
     this.cops.clear();
     this.previous = null;

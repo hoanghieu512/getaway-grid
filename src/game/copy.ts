@@ -52,7 +52,7 @@ export function scannerLines(state: GameState): ScannerLine[] {
     const cop = copName(e.by ?? '');
     switch (e.kind) {
       case 'start':
-        return line(`You're in. Seed ${state.seed}.`);
+        return line(`You enter ${state.block}.`);
       case 'loot_taken':
         return line('You got the package.', INK.good);
       case 'camera_spotted':

@@ -1,3 +1,4 @@
+import { TRAINING_SEED } from '../engine/generator';
 import { decoyResponder, legalDecoyTargets, step } from '../engine/engine';
 import { add, DELTA, DIRS, eq, manhattan } from '../engine/geometry';
 import { parseSeed } from '../engine/rng';
@@ -153,7 +154,6 @@ export function resolve(mode: Mode, state: GameState, command: Command): Effect 
   }
 }
 
-const FIRST_RUN_SEED = 505;
 const FINISHED_KEY = 'getaway-grid:finished';
 
 export function randomSeed(random: () => number): number {
@@ -162,7 +162,7 @@ export function randomSeed(random: () => number): number {
 
 export function chooseSeed(search: string, finishedBefore: boolean, random: () => number): number {
   const fromUrl = parseSeed(new URLSearchParams(search).get('seed'));
-  return fromUrl ?? (finishedBefore ? randomSeed(random) : FIRST_RUN_SEED);
+  return fromUrl ?? (finishedBefore ? randomSeed(random) : TRAINING_SEED);
 }
 
 // Storage is passed as a getter because a blocked browser throws on the property access itself.

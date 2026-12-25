@@ -17,7 +17,7 @@ Out of scope: physics, free-form NPC chat, in-game social features, and any AI m
 
 ## AI
 
-- **In the pipeline:** AI coding tools write and review code and tests. A breadth-first solver over the real engine proves that a block can be escaped. Planned: a seeded block generator, a headless bot that plays 1,000 seeds for a balance report, and ElevenLabs voices and sound.
+- **In the pipeline:** AI coding tools write and review code and tests. A breadth-first solver over the real engine proves that a block can be escaped. A seeded generator drafts blocks and keeps only those the solver can leave at heat 0. Headless bots play 1,000 seeds for a [balance report](../../balance-report.md). Planned: ElevenLabs voices and sound.
 - **In the game:** the police director is a utility AI that scores its possible responses and logs the reasons. Planned: an X-Ray HUD (key X) that shows that reasoning, with police radio voice lines generated ahead of time and shipped as static files.
 
 ## Decisions

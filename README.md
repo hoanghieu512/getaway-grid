@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open the printed localhost URL. Add `?seed=123` to replay a specific run.
+Open the printed localhost URL. Your first run is always Harbor Block. After that every seed builds its own block: streets, exits, patrols, cameras and package. Add `?seed=123` to replay one.
 
 Controls:
 
@@ -27,14 +27,16 @@ The board speaks in road signs. A yellow box junction is watched after your next
 ```bash
 npm test          # rules engine tests + solver check on every start of block 1
 npm run typecheck
+npm run balance   # plays 1,000 seeds with two bots, writes docs/balance-report.md
 npm run build     # static build in dist/
 ```
 
 ## Layout
 
-- `src/engine/`: pure TypeScript rules (no Phaser): seeded setup, turn resolution, vision, police director, BFS solver.
+- `src/engine/`: pure TypeScript rules (no Phaser): seeded setup, turn resolution, vision, police director, BFS solver, block generator. The generator drafts blocks until the solver proves one can be left at heat 0, but not by simply taking the shortest way.
 - `src/game/`: Phaser scene that renders state and sends actions. `art.ts` holds every drawing as SVG, `copy.ts` every sentence about a run.
 - `tests/`: Vitest tests.
+- `scripts/`: bots and the balance report.
 - `docs/superpowers/`: design and plans.
 
 ## Credits
@@ -45,7 +47,7 @@ Typefaces: Overpass and Overpass Mono, SIL Open Font License 1.1, bundled throug
 
 | Tool / model | What it did |
 |---|---|
-| Claude Code (Claude Opus 5.5, Opus 5.6) | Design, first prototype, tests, solver, road-sign interface and its drawings, review of every change |
+| Claude Code (Claude Opus 5.5, Opus 5.6) | Design, first prototype, tests, solver, block generator, road-sign interface and its drawings, review of every change |
 | Junie CLI (GPT-6.2 Sol) | Independent code review of the first prototype |
 | Junie CLI (Claude Sonnet 5.6) | Implementation work from written task packets |
 

@@ -19,6 +19,12 @@ const MAX_SPAWN_DRAWS = 500;
 const FIRST_ACTIONS: readonly Action[] = [...DIRS.map((dir) => ({ kind: 'move', dir }) as const), { kind: 'wait' }];
 
 export function createGame(seed: number, level: LevelDef = BLOCK_01): GameState {
+  const game = drawGame(seed, level);
+  if (!game) throw new Error(`Level ${level.name} has no fair spawn after ${MAX_SPAWN_DRAWS} draws`);
+  return game;
+}
+
+export function drawGame(seed: number, level: LevelDef): GameState | null {
   const problems = validateLevel(level);
   if (problems.length > 0) throw new Error(`Invalid level ${level?.name}: ${problems.join('; ')}`);
 
@@ -61,6 +67,7 @@ export function createGame(seed: number, level: LevelDef = BLOCK_01): GameState 
 
   const block: Omit<GameState, 'patrols' | 'cameras'> = {
     seed,
+    block: level.name,
     turn: 0,
     width: tiles[0]!.length,
     height: tiles.length,
@@ -99,7 +106,7 @@ export function createGame(seed: number, level: LevelDef = BLOCK_01): GameState 
     const state: GameState = { ...block, patrols, cameras };
     if (isFairSpawn(state)) return state;
   }
-  throw new Error(`Level ${level.name} has no fair spawn after ${MAX_SPAWN_DRAWS} draws`);
+  return null;
 }
 
 /** No first move and no first wait may get the crew seen or caught. */
