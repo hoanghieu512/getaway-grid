@@ -5,11 +5,16 @@ import { parseSeed } from '../engine/rng';
 import type { Action, Dir, GameState, Vec } from '../engine/types';
 import type { TipId } from './tutorial';
 
-export type Mode = { kind: 'title' } | { kind: 'play' } | { kind: 'aim'; cursor: Vec } | { kind: 'tip'; tip: TipId };
+export type Mode =
+  | { kind: 'title' }
+  | { kind: 'play' }
+  | { kind: 'aim'; cursor: Vec }
+  | { kind: 'tip'; tip: TipId }
+  | { kind: 'ask'; ask: 'retry' | 'new' };
 
 export type Tool = 'smoke' | 'decoy';
 
-export type Button = Tool | 'wait' | 'retry' | 'new' | 'skip';
+export type Button = Tool | 'wait' | 'retry' | 'new' | 'help' | 'skip' | 'next' | 'confirm' | 'cancel';
 
 export type Command =
   | { kind: 'act'; action: Action }
@@ -80,6 +85,10 @@ export function commandForKey(
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (k === 'r') return { kind: 'retry' };
   if (k === 'n') return { kind: 'new' };
+  if (mode === 'ask') {
+    if (MODIFIER_KEYS.has(e.key)) return null;
+    return { kind: k === 'Enter' ? 'confirm' : 'cancel' };
+  }
   const dir = KEY_TO_DIR[k];
 
   if (mode === 'aim') {
@@ -105,11 +114,13 @@ export function actionForCell(state: GameState, cell: Vec): Action | null {
 export function commandForClick(mode: Mode, state: GameState, cell: Vec, button: Button | null): Command | null {
   if (mode.kind === 'title') return { kind: 'start' };
   if (mode.kind === 'tip') return { kind: button === 'skip' ? 'skip' : 'next' };
-  if (state.status !== 'playing') return button === 'retry' || button === 'new' ? { kind: button } : null;
+  if (mode.kind === 'ask') return { kind: button === 'confirm' ? 'confirm' : 'cancel' };
+  if (button === 'retry' || button === 'new' || button === 'help') return { kind: button };
   if (mode.kind === 'aim') {
     if (decoyResponder(state, cell) === null) return { kind: 'cancel' };
     return { kind: 'act', action: { kind: 'decoy', target: cell } };
   }
+  if (state.status !== 'playing') return null;
   if (button === 'smoke' || button === 'decoy') return { kind: 'tool', tool: button };
   const action: Action | null = button === 'wait' ? { kind: 'wait' } : actionForCell(state, cell);
   return action ? { kind: 'act', action } : null;
@@ -146,13 +157,16 @@ export function hoverMode(mode: Mode, state: GameState, cell: Vec): Mode {
 export function resolve(mode: Mode, state: GameState, command: Command): Effect | null {
   switch (command.kind) {
     case 'act':
-    case 'retry':
-    case 'new':
     case 'next':
     case 'skip':
-      return command;
     case 'help':
-      return state.status === 'playing' ? command : null;
+      return command;
+    case 'retry':
+    case 'new': {
+      const confirmed = mode.kind === 'ask' && mode.ask === command.kind;
+      if (confirmed || state.status !== 'playing' || state.turn === 0) return command;
+      return { kind: 'mode', mode: { kind: 'ask', ask: command.kind } };
+    }
     case 'start':
     case 'cancel':
       return { kind: 'mode', mode: { kind: 'play' } };
@@ -168,6 +182,7 @@ export function resolve(mode: Mode, state: GameState, command: Command): Effect 
       return { kind: 'mode', mode: { kind: 'aim', cursor } };
     }
     case 'confirm':
+      if (mode.kind === 'ask') return { kind: mode.ask };
       return mode.kind === 'aim' ? { kind: 'act', action: { kind: 'decoy', target: mode.cursor } } : null;
   }
 }

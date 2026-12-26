@@ -19,6 +19,7 @@ import {
   dangerCells,
   deadlyCells,
   errandOf,
+  isCopOnCrew,
   isPackageCovered,
   patrolPlacements,
   previewFor,
@@ -32,7 +33,7 @@ const SIDE: Record<string, Dir> = { top: 'N', right: 'E', bottom: 'S', left: 'W'
 const DRIVE_MS = 170;
 const ERRAND = {
   lured: { text: 'LURED', fill: COLORS.ground, color: INK.ink },
-  hunting: { text: 'HUNTING', fill: COLORS.stop, color: INK.white },
+  searching: { text: 'SEARCHING', fill: COLORS.stop, color: INK.white },
 } as const;
 
 const DEPTH = { ground: 0, signs: 1, cars: 2, marks: 3, popup: 15 } as const;
@@ -107,7 +108,11 @@ export class Board {
     this.driveCops(s, moved);
 
     for (const cell of deadlyCells(s, preview)) {
-      if (!eq(cell, s.player) && !s.patrols.some((p) => eq(p.pos, cell))) continue;
+      if (eq(cell, s.player)) {
+        if (!isCopOnCrew(s)) this.drawCrewAlarm(cell);
+        continue;
+      }
+      if (!s.patrols.some((p) => eq(p.pos, cell))) continue;
       const at = cellCorner(cell);
       this.marks.add(this.image('noEntry', at.x + TILE - 15, at.y + 15).setScale(0.34 / DENSITY));
     }
@@ -119,17 +124,25 @@ export class Board {
   }
 
   popHeat(cell: Vec, amount: number): void {
+    this.pop(cell, `+${amount} heat`, INK.stop, 68);
+  }
+
+  popBlocked(cell: Vec, text: string): void {
+    this.pop(cell, text, INK.ink, 0);
+  }
+
+  private pop(cell: Vec, content: string, backgroundColor: string, rise: number): void {
     this.clearPopup();
     const at = cellCenter(cell);
     const popup = this.scene.add
-      .text(at.x, at.y - 58, `+${amount} heat`, {
+      .text(at.x, at.y - rise, content, {
         ...heavy(26, INK.white),
-        backgroundColor: '#d2202f',
+        backgroundColor,
         padding: { left: 12, right: 12, top: 7, bottom: 2 },
       })
       .setOrigin(0.5)
       .setDepth(DEPTH.popup);
-    if (popup.y < BOARD_Y + 20) popup.setY(at.y + 58);
+    if (popup.y < BOARD_Y + 20) popup.setY(at.y + rise);
     popup.setX(Math.max(BOARD_X + popup.width / 2, Math.min(BOARD_X + BOARD_SIZE - popup.width / 2, popup.x)));
     this.popup = popup;
     this.scene.tweens.add({
@@ -209,6 +222,7 @@ export class Board {
     this.crewCar.setTexture(s.hasLoot ? 'youLoaded' : 'you');
     if (!moved) return;
     this.scene.tweens.killTweensOf(this.crew);
+    if (s.status === 'playing') this.crew.setAlpha(1);
     const from = this.previous;
     if (!from) {
       this.crew.setPosition(at.x, at.y);
@@ -272,7 +286,7 @@ export class Board {
         this.scene.tweens.killTweensOf(cop.body);
         cop.body.setPosition(to.x, to.y);
       }
-      this.flashLights(cop, s.status === 'busted' || errandOf(s, p) === 'hunting');
+      this.flashLights(cop, s.status === 'busted' || errandOf(s, p) === 'searching');
     });
   }
 
@@ -330,6 +344,16 @@ export class Board {
     const holes = bustCells(s).map((cell) => ({ ...cellCorner(cell), width: TILE, height: TILE }));
     paintSpotlight(g, spotlight(board, holes), 0.72, COLORS.ground);
     this.marks.add(g);
+  }
+
+  private drawCrewAlarm(cell: Vec): void {
+    const at = cellCorner(cell);
+    const center = { x: at.x + TILE - 20, y: at.y + 23 };
+    const alarm = this.scene.add.graphics();
+    alarm.lineStyle(14, COLORS.paint).strokeRoundedRect(at.x + 2, at.y + 2, TILE - 4, TILE - 4, 10);
+    alarm.lineStyle(8, COLORS.stop).strokeRoundedRect(at.x + 2, at.y + 2, TILE - 4, TILE - 4, 10);
+    alarm.fillStyle(COLORS.paint).fillCircle(center.x, center.y, 25);
+    this.marks.add([alarm, this.image('noEntry', center.x, center.y).setScale(0.54 / DENSITY)]);
   }
 
   private drawPackageBadge(cell: Vec): void {

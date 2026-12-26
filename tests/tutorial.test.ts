@@ -8,8 +8,11 @@ import {
   dueTip,
   FULL_TOUR,
   isCoachDone,
+  lessonState,
   markSeen,
   NEW_COACH,
+  nextButton,
+  nextLabel,
   skipButton,
   tipButtonAt,
   tipCard,
@@ -56,10 +59,27 @@ describe('when tips appear', () => {
     expect(readAll(state, NEW_COACH).shown).toEqual(['goal', 'cops', 'heat']);
   });
 
-  it('shows nothing once done, or when the run is over', () => {
+  it('shows nothing once done, or on its own when the run is over', () => {
     const state = createGame(1);
     expect(dueTip(state, COACH_DONE)).toBeNull();
-    expect(dueTip({ ...state, status: 'busted' }, FULL_TOUR)).toBeNull();
+    expect(dueTip({ ...state, status: 'busted' }, NEW_COACH)).toBeNull();
+  });
+
+  it('gives the tour after the run too, with something lit for every tip', () => {
+    const over = { ...createGame(TRAINING_SEED), status: 'busted' as const };
+    const { shown } = readAll(over, FULL_TOUR);
+    expect(shown).toEqual([...TIPS]);
+    for (const id of shown) expect(tipHoles(lessonState(over), id).length, id).toBeGreaterThan(0);
+  });
+
+  it('promises another tip only when one follows', () => {
+    const start = createGame(TRAINING_SEED);
+    expect(nextLabel(start, NEW_COACH, 'goal')).toBe('Got it, drive one cell');
+    expect(nextLabel(start, FULL_TOUR, 'goal')).toBe('Next');
+    const one = step(start, move('E'));
+    const { coach } = readAll(start, NEW_COACH);
+    expect(nextLabel(one, coach, 'cops')).toBe('Next');
+    expect(nextLabel(one, { ...coach, seen: ['goal', 'cops', 'watched'] }, 'heat')).toBe('Got it');
   });
 
   it('goes through everything that still applies when help is asked for', () => {
@@ -91,7 +111,7 @@ describe('what tips show', () => {
     const state = { ...createGame(1), maxHeat: 7, dispatchThresholds: [3] };
     expect(tipText(state, 'heat')).toEqual({
       title: 'Heat 7 ends the run',
-      body: 'Each sighting adds heat, and it never goes down.\n\nAt 3 police close an exit, search or call backup.',
+      body: 'Each sighting adds heat, and it never goes down.\n\nAt 3 police close an exit, search or call backup. With the package, they close the exit nearest you if another stays open.',
     });
   });
 
@@ -120,15 +140,20 @@ describe('tip input', () => {
       const b = skipButton(id);
       expect(tipButtonAt(at(b.x + b.width / 2, b.y + b.height / 2), id)).toBe('skip');
       expect(tipButtonAt(at(b.x - 1, b.y), id)).toBeNull();
+      const next = nextButton(id);
+      expect(tipButtonAt(at(next.x + 1, next.y + 1), id)).toBe('next');
+      expect(overlaps(b, next)).toBe(false);
+      const card = tipCard(id);
+      expect(card.y + card.height).toBeLessThanOrEqual(HEIGHT);
     }
     expect(commandForClick(mode, state, at(1, 4), 'skip')).toEqual({ kind: 'skip' });
     expect(commandForClick(mode, state, at(1, 4), null)).toEqual({ kind: 'next' });
   });
 
-  it('opens help with H only while the run is on', () => {
+  it('opens help with H, also after the run', () => {
     expect(press('H', 'play')).toEqual({ kind: 'help' });
     expect(resolve({ kind: 'play' }, state, { kind: 'help' })).toEqual({ kind: 'help' });
-    expect(resolve({ kind: 'play' }, { ...state, status: 'busted' }, { kind: 'help' })).toBeNull();
+    expect(resolve({ kind: 'play' }, { ...state, status: 'busted' }, { kind: 'help' })).toEqual({ kind: 'help' });
   });
 
   it('remembers a finished tutorial apart from a finished run', () => {

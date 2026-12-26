@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, scoreOf, step } from '../src/engine/engine';
 import type { EventKind, GameEvent, GameState } from '../src/engine/types';
-import { copName, copPlate, dispatchNote, endText, exitSide, openExits, scannerLines, signText } from '../src/game/copy';
-import { bustCells } from '../src/game/view';
+import { blockedText, copName, copPlate, dispatchNote, endText, exitSide, openExits, scannerLines, signText } from '../src/game/copy';
+import { bustCells, crewDanger, previewFor } from '../src/game/view';
 import { at, cameraAt, move, patrolOn, quiet, wait } from './helpers';
 
 const withEvents = (events: GameEvent[]): GameState => ({ ...quiet(), events });
@@ -81,27 +81,82 @@ describe('scannerLines', () => {
 describe('signText', () => {
   it('gives the way to the package, then to the exits', () => {
     const state = createGame(1);
-    expect(signText(state, null).first.left).toBe('Package');
-    expect(signText(state, null).first.right).toMatch(/^\d+ steps$/);
-    expect(signText({ ...state, hasLoot: true }, null).first.left).toBe('You have the package');
-    expect(signText(state, 'Unit 7')).toEqual({
+    expect(signText(state, null, null).first.left).toBe('Package');
+    expect(signText(state, null, null).first.right).toMatch(/^\d+ steps away$/);
+    expect(signText({ ...state, hasLoot: true }, null, null).first.left).toBe('You have the package');
+    expect(signText(state, 'Unit 7', 'seen')).toEqual({
       first: { left: 'Cop 7 will go here', right: '' },
       second: 'Enter throws, Esc cancels',
+      urgent: false,
     });
+  });
+
+  it('warns a crew that is seen or caught if it stays', () => {
+    const warning = (state: GameState) => {
+      const text = signText(state, null, crewDanger(state, previewFor(state, { kind: 'play' })));
+      return [text.second, text.urgent];
+    };
+    const watched = { ...quiet(), cameras: [cameraAt(at(1, 4), ['W'])] };
+    const cop = patrolOn('Unit 7', [
+      [1, 4],
+      [0, 4],
+    ]);
+    expect(warning(watched)).toEqual(['Move or be seen', true]);
+    expect(step(watched, wait).heat).toBe(1);
+    expect(warning({ ...watched, patrols: [cop] })).toEqual(['Move or get caught', true]);
+    expect(warning(quiet())[1]).toBe(false);
+    expect(crewDanger({ ...watched, status: 'busted' }, previewFor(watched, { kind: 'play' }))).toBeNull();
   });
 
   it('reminds a crew that stands on an exit without the package', () => {
     const state = { ...quiet(), player: at(8, 4) };
-    expect(signText(state, null).first.left).toBe('You need the package first');
+    expect(signText(state, null, null).first.left).toBe('You need the package first');
   });
 });
 
 describe('dispatchNote', () => {
   it('says what police do at the thresholds of the level', () => {
+    const note = (dispatchThresholds: number[], changes: Partial<GameState> = {}) =>
+      dispatchNote({ ...quiet(), dispatchThresholds, ...changes });
     const rest = 'police close an exit, search or call backup.';
-    expect(dispatchNote([2, 3, 4])).toBe(`At 2, 3 and 4 ${rest}`);
-    expect(dispatchNote([3])).toBe(`At 3 ${rest}`);
-    expect(dispatchNote([])).toBe('');
+    expect(note([2, 3, 4])).toBe(`At 2, 3 and 4 ${rest}`);
+    expect(note([3])).toBe(`At 3 ${rest}`);
+    expect(note([])).toBe('');
+    expect(note([2, 3, 4], { hasLoot: true })).toBe('At 2, 3 and 4 police close your nearest exit, if they can.');
+  });
+
+  it('stops promising a closed exit once one is left, as the police then do', () => {
+    const start = quiet();
+    const exits = start.exits.map((e, i) => ({ ...e, blocked: i > 0 }));
+    for (const hasLoot of [false, true]) {
+      const state = { ...start, exits, hasLoot, heat: 2, dispatchLevel: 1, player: at(3, 1) };
+      expect(dispatchNote(state)).toBe('At 2, 3 and 4 police search or call backup.');
+      const seen = step({ ...state, cameras: [cameraAt(at(1, 1), ['E'])] }, wait);
+      expect(seen.decisions.at(-1)!.chosen).toBe('backup');
+    }
+  });
+
+  it('is true for a loaded crew at every threshold while two exits are open', () => {
+    for (const heat of [1, 2, 3]) {
+      const state = {
+        ...quiet(),
+        hasLoot: true,
+        heat,
+        dispatchLevel: heat - 1,
+        player: at(3, 1),
+        cameras: [cameraAt(at(1, 1), ['E'])],
+      };
+      expect(step(state, wait).decisions.map((d) => d.chosen)).toEqual(['roadblock']);
+    }
+  });
+});
+
+describe('blockedText', () => {
+  it('tells a closed exit from a wall', () => {
+    const state = createGame(1);
+    const exits = state.exits.map((e) => ({ ...e, blocked: true }));
+    expect(blockedText({ ...state, exits }, exits[0]!.pos)).toBe('Closed');
+    expect(blockedText(state, at(-1, 4))).toBe('Blocked');
   });
 });
 

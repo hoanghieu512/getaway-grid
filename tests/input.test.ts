@@ -97,6 +97,27 @@ describe('resolve', () => {
     expect(resolve(title, state, byClick!)).toEqual({ kind: 'mode', mode: play });
   });
 
+  it('asks before it drops a run in progress, by key or by click', () => {
+    const running = step(state, move('E'));
+    for (const kind of ['retry', 'new'] as const) {
+      const other = kind === 'retry' ? 'new' : 'retry';
+      const ask: Mode = { kind: 'ask', ask: kind };
+      expect(commandForClick(play, running, at(10, 9), kind)).toEqual({ kind });
+      expect(resolve(play, running, { kind })).toEqual({ kind: 'mode', mode: ask });
+      expect(resolve(ask, running, { kind })).toEqual({ kind });
+      expect(resolve(ask, running, { kind: 'confirm' })).toEqual({ kind });
+      expect(resolve(ask, running, { kind: other })).toEqual({ kind: 'mode', mode: { kind: 'ask', ask: other } });
+      expect(resolve(ask, running, { kind: 'cancel' })).toEqual({ kind: 'mode', mode: play });
+      expect(resolve(play, state, { kind })).toEqual({ kind });
+      expect(resolve(play, { ...running, status: 'busted' }, { kind })).toEqual({ kind });
+      expect(commandForClick(ask, running, at(3, 3), 'confirm')).toEqual({ kind: 'confirm' });
+      expect(commandForClick(ask, running, at(1, 4), null)).toEqual({ kind: 'cancel' });
+    }
+    expect(press('Enter', {}, 'ask')).toEqual({ kind: 'confirm' });
+    for (const key of ['ArrowUp', ' ', 'Escape', '1', 'h']) expect(press(key, {}, 'ask'), key).toEqual({ kind: 'cancel' });
+    expect(press('Shift', {}, 'ask')).toBeNull();
+  });
+
   it('uses smoke as a turn', () => {
     expect(resolve(play, state, { kind: 'tool', tool: 'smoke' })).toEqual({ kind: 'act', action: { kind: 'smoke' } });
   });
@@ -156,16 +177,26 @@ describe('resolve', () => {
     expect(commandForClick(play, state, at(5, 5), null)).toBeNull();
   });
 
+  it('takes Retry, New run and Help on the first click while aiming', () => {
+    const mode: Mode = { kind: 'aim', cursor: targets[0]! };
+    for (const kind of ['retry', 'new', 'help'] as const) {
+      expect(commandForClick(mode, state, at(10, 8), kind)).toEqual({ kind });
+    }
+    const running = step(state, move('E'));
+    expect(resolve(mode, running, { kind: 'retry' })).toEqual({ kind: 'mode', mode: { kind: 'ask', ask: 'retry' } });
+  });
+
   it('waits on the Wait button, and only cancels the aim with it', () => {
     expect(commandForClick(play, state, at(10, 2), 'wait')).toEqual({ kind: 'act', action: { kind: 'wait' } });
     const mode: Mode = { kind: 'aim', cursor: targets[0]! };
     expect(commandForClick(mode, state, at(10, 2), 'wait')).toEqual({ kind: 'cancel' });
   });
 
-  it('takes only Retry and New once the run is over', () => {
+  it('takes only Retry, New and Help once the run is over', () => {
     const over = { ...state, status: 'busted' as const };
     expect(commandForClick(play, over, at(3, 6), 'retry')).toEqual({ kind: 'retry' });
     expect(commandForClick(play, over, at(5, 6), 'new')).toEqual({ kind: 'new' });
+    expect(commandForClick(play, over, at(10, 9), 'help')).toEqual({ kind: 'help' });
     for (const button of [null, 'wait', 'smoke', 'decoy'] as const) {
       // A neighbour of the crew, so that only the end of the run stops the click.
       expect(commandForClick(play, over, at(1, 4), button), String(button)).toBeNull();

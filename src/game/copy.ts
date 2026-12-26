@@ -33,7 +33,7 @@ const BUST_ADVICE: Record<BustCause, string> = {
   ran_into: "Never drive onto a cop's cell.",
   stepped_into: 'A red sign shows where a cop goes next. Stay off it.',
   caught: 'The red sign was on your cell. Move off it in time.',
-  heat: 'Every turn you end on a yellow box adds heat.',
+  heat: 'You moved into, or stayed in, a yellow box.',
 };
 
 function bustCause(state: GameState): string {
@@ -102,25 +102,52 @@ export function scannerLines(state: GameState): ScannerLine[] {
 export interface SignText {
   first: { left: string; right: string };
   second: string;
+  urgent: boolean;
 }
 
-export function signText(state: GameState, responder: string | null): SignText {
+export type CrewDanger = 'caught' | 'seen';
+
+const DANGER_LINE: Record<CrewDanger, string> = {
+  caught: 'Move or get caught',
+  seen: 'Move or be seen',
+};
+
+export function signText(state: GameState, responder: string | null, danger: CrewDanger | null): SignText {
   if (responder) {
-    return { first: { left: `${copName(responder)} will go here`, right: '' }, second: 'Enter throws, Esc cancels' };
+    return {
+      first: { left: `${copName(responder)} will go here`, right: '' },
+      second: 'Enter throws, Esc cancels',
+      urgent: false,
+    };
   }
-  const exits = `Exit: ${openExits(state)}`;
-  if (state.hasLoot) return { first: { left: 'You have the package', right: '' }, second: exits };
+  const second = danger ? DANGER_LINE[danger] : `Exit: ${openExits(state)}`;
+  const line = (left: string, right = ''): SignText => ({ first: { left, right }, second, urgent: danger !== null });
+  if (state.hasLoot) return line('You have the package');
   if (state.exits.some((e) => e.pos.x === state.player.x && e.pos.y === state.player.y)) {
-    return { first: { left: 'You need the package first', right: '' }, second: exits };
+    return line('You need the package first');
   }
   const steps = shortestPath(state.tiles, state.player, state.loot)?.length ?? 0;
-  return { first: { left: 'Package', right: `${steps} ${steps === 1 ? 'step' : 'steps'}` }, second: exits };
+  return line('Package', `${steps} ${steps === 1 ? 'step' : 'steps'} away`);
 }
 
-export function dispatchNote(thresholds: readonly number[]): string {
+export function dispatchNote(state: GameState): string {
+  const thresholds = state.dispatchThresholds;
   if (thresholds.length === 0) return '';
   const levels = [thresholds.slice(0, -1).join(', '), thresholds.at(-1)].filter(Boolean).join(' and ');
-  return `At ${levels} police close an exit, search or call backup.`;
+  const canClose = state.exits.filter((e) => !e.blocked).length > 1;
+  const closing = state.hasLoot ? 'close your nearest exit, if they can' : 'close an exit, search or call backup';
+  const answer = canClose ? closing : 'search or call backup';
+  return `At ${levels} police ${answer}.`;
+}
+
+export function blockedText(state: GameState, target: Vec): string {
+  return state.exits.some((e) => e.blocked && e.pos.x === target.x && e.pos.y === target.y) ? 'Closed' : 'Blocked';
+}
+
+export function askText(ask: 'retry' | 'new'): { title: string; body: string; confirm: string } {
+  return ask === 'retry'
+    ? { title: 'Start this block over?', body: 'Press R or Enter to retry. Any other key keeps driving.', confirm: 'Retry' }
+    : { title: 'Leave for a new block?', body: 'Press N or Enter to leave. Any other key keeps driving.', confirm: 'New run' };
 }
 
 export interface EndText {

@@ -2,7 +2,7 @@ import { legalDecoyTargets, previewThreats, step } from '../engine/engine';
 import { add, DELTA, DIRS, eq, key } from '../engine/geometry';
 import type { GameState, Patrol, Vec } from '../engine/types';
 import { visionMap } from '../engine/vision';
-import { lastSightings } from './copy';
+import { lastSightings, type CrewDanger } from './copy';
 import { toolReady, type Button, type Mode } from './input';
 
 export const WIDTH = 1440;
@@ -31,6 +31,22 @@ export const PANEL_BUTTONS: readonly ButtonRect<'smoke' | 'decoy' | 'wait'>[] = 
   { id: 'decoy', x: PANEL_X + 165, y: 456, width: 152, height: 140 },
   { id: 'wait', x: PANEL_X + 330, y: 456, width: 152, height: 140 },
 ];
+
+export const LINK_BUTTONS: readonly ButtonRect<'retry' | 'new' | 'help'>[] = [
+  { id: 'retry', x: PANEL_X, y: 824, width: 104, height: 44 },
+  { id: 'new', x: PANEL_X + 112, y: 824, width: 134, height: 44 },
+  { id: 'help', x: PANEL_X + 254, y: 824, width: 98, height: 44 },
+];
+
+export const ASK_PANEL: Rect = { x: BOARD_X + 86, y: BOARD_Y + 266, width: 620, height: 260 };
+
+export const ASK_BUTTONS: readonly ButtonRect<'confirm' | 'cancel'>[] = [
+  { id: 'confirm', x: ASK_PANEL.x + 62, y: ASK_PANEL.y + 158, width: 220, height: 68 },
+  { id: 'cancel', x: ASK_PANEL.x + 298, y: ASK_PANEL.y + 158, width: 260, height: 68 },
+];
+
+export const contains = (r: Rect, at: Vec): boolean =>
+  at.x >= r.x && at.x < r.x + r.width && at.y >= r.y && at.y < r.y + r.height;
 
 export const HEAT_AREA: Rect = { x: PANEL_X - 12, y: 246, width: PANEL_WIDTH + 24, height: 198 };
 
@@ -61,9 +77,10 @@ export function endButtons(crew: Vec): ButtonRect<'retry' | 'new'>[] {
 
 export function buttonAt(at: Vec, state: GameState): Button | null {
   const shown: readonly ButtonRect[] = state.status === 'playing' ? PANEL_BUTTONS : endButtons(state.player);
-  const hit = shown.find((b) => at.x >= b.x && at.x < b.x + b.width && at.y >= b.y && at.y < b.y + b.height);
-  return hit?.id ?? null;
+  return [...shown, ...LINK_BUTTONS].find((b) => contains(b, at))?.id ?? null;
 }
+
+export const askButtonAt = (at: Vec): Button | null => ASK_BUTTONS.find((b) => contains(b, at))?.id ?? null;
 
 export function previewFor(state: GameState, mode: Mode): ReturnType<typeof previewThreats> {
   return previewThreats(state, mode.kind === 'aim' ? { kind: 'decoy', target: mode.cursor } : { kind: 'wait' });
@@ -87,6 +104,14 @@ export function deadlyCells(state: GameState, preview: ReturnType<typeof preview
   const cells = [...state.patrols, ...preview.patrols].map((p) => p.pos);
   return cells.filter((cell, i) => cells.findIndex((other) => eq(other, cell)) === i);
 }
+
+export function crewDanger(state: GameState, preview: ReturnType<typeof previewThreats>): CrewDanger | null {
+  if (state.status !== 'playing') return null;
+  if (preview.patrols.some((p) => eq(p.pos, state.player))) return 'caught';
+  return dangerCells(state, preview).some((cell) => eq(cell, state.player)) ? 'seen' : null;
+}
+
+export const isCopOnCrew = (state: GameState): boolean => state.patrols.some((p) => eq(p.pos, state.player));
 
 export function isPackageCovered(state: GameState, mode: Mode, preview: ReturnType<typeof previewThreats>): boolean {
   const covers = [state.player, ...state.patrols.map((p) => p.pos), ...deadlyCells(state, preview)];
@@ -130,10 +155,10 @@ export function patrolPlacements(patrols: readonly Patrol[], crew: Vec): { offse
   });
 }
 
-export function errandOf(state: GameState, p: Patrol): 'lured' | 'hunting' | null {
+export function errandOf(state: GameState, p: Patrol): 'lured' | 'searching' | null {
   if (p.detour.length === 0) return null;
   const order = state.events.findLast((e) => e.by === p.id && (e.kind === 'decoy_used' || e.kind === 'sweep'));
-  return order?.kind === 'decoy_used' ? 'lured' : 'hunting';
+  return order?.kind === 'decoy_used' ? 'lured' : 'searching';
 }
 
 export function activeDecoy(state: GameState): Vec | null {

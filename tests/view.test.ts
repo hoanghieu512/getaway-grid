@@ -16,7 +16,13 @@ import {
   endPanel,
   errandOf,
   heatGain,
+  ASK_BUTTONS,
+  ASK_PANEL,
+  askButtonAt,
+  contains,
+  LINK_BUTTONS,
   heatPips,
+  isCopOnCrew,
   isPackageCovered,
   PANEL_BUTTONS,
   panelButtons,
@@ -57,6 +63,24 @@ describe('layout', () => {
     PANEL_BUTTONS.slice(1).forEach((b, i) => {
       expect(PANEL_BUTTONS[i]!.x + PANEL_BUTTONS[i]!.width).toBeLessThan(b.x);
     });
+  });
+
+  it('takes a click on Retry, New run and Help at any time', () => {
+    const state = createGame(1);
+    for (const b of LINK_BUTTONS) {
+      const middle = at(b.x + b.width / 2, b.y + b.height / 2);
+      for (const status of ['playing', 'busted', 'escaped'] as const) {
+        expect(buttonAt(middle, { ...state, status })).toBe(b.id);
+      }
+    }
+  });
+
+  it('keeps both answers inside the question', () => {
+    for (const b of ASK_BUTTONS) {
+      expect(askButtonAt(at(b.x + 1, b.y + 1))).toBe(b.id);
+      expect(contains(ASK_PANEL, at(b.x, b.y)) && contains(ASK_PANEL, at(b.x + b.width, b.y + b.height))).toBe(true);
+    }
+    expect(askButtonAt(at(ASK_PANEL.x, ASK_PANEL.y))).toBeNull();
   });
 
   it('hits Retry and New only once the run is over', () => {
@@ -150,6 +174,19 @@ describe('deadlyCells', () => {
       differs ||= cells.join(';') !== waiting.join(';');
     }
     expect(differs).toBe(true);
+  });
+
+  it('tells a cop on its way from the one that already caught the crew', () => {
+    const { player } = quiet();
+    const cop = patrolOn('Unit 7', [
+      [player.x + 1, player.y],
+      [player.x, player.y],
+    ]);
+    const coming = { ...quiet(), patrols: [cop] };
+    expect(isCopOnCrew(coming)).toBe(false);
+    const caught = step(coming, wait);
+    expect(caught.status).toBe('busted');
+    expect(isCopOnCrew(caught)).toBe(true);
   });
 
   it('is empty once the run is over', () => {
@@ -287,13 +324,13 @@ describe('patrol drawing', () => {
     expect(apart(placed!.offset, at(0, 0))).toBeGreaterThan(30);
   });
 
-  it('tells a lured patrol from a hunting one, by its latest order', () => {
+  it('tells a lured patrol from a searching one, by its latest order', () => {
     const cop = { ...unit('Unit 7', 1, 1), detour: [at(2, 1)] };
     const lure = { turn: 1, kind: 'decoy_used' as const, text: '', by: 'Unit 7', at: at(2, 1) };
     const hunt = { turn: 2, kind: 'sweep' as const, text: '', by: 'Unit 7', at: at(3, 1) };
     const state = { ...quiet(), patrols: [cop] };
     expect(errandOf({ ...state, events: [lure] }, cop)).toBe('lured');
-    expect(errandOf({ ...state, events: [lure, hunt] }, cop)).toBe('hunting');
+    expect(errandOf({ ...state, events: [lure, hunt] }, cop)).toBe('searching');
     expect(errandOf({ ...state, events: [lure] }, { ...cop, detour: [] })).toBeNull();
   });
 

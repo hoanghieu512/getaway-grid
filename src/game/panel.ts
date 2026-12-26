@@ -5,7 +5,7 @@ import type { Drawing } from './art';
 import { dispatchNote, scannerLines, signText } from './copy';
 import type { Button, Mode } from './input';
 import { COLORS, DENSITY, heavy, INK, scanner, sign } from './theme';
-import { heatPips, PANEL_BUTTONS, panelButtons, PANEL_WIDTH, PANEL_X } from './view';
+import { crewDanger, heatPips, LINK_BUTTONS, PANEL_BUTTONS, panelButtons, PANEL_WIDTH, PANEL_X, previewFor } from './view';
 
 const RIGHT = PANEL_X + PANEL_WIDTH;
 const HEAT_Y = 344;
@@ -17,6 +17,7 @@ const ICONS: Record<(typeof PANEL_BUTTONS)[number]['id'], Drawing> = {
   decoy: 'hornIcon',
   wait: 'clockIcon',
 };
+const LINKS = { retry: 'R  Retry', new: 'N  New run', help: 'H  Help' } as const;
 const KEYS = { smoke: '1', decoy: '2', wait: 'Space' } as const;
 
 type Text = Phaser.GameObjects.Text;
@@ -29,7 +30,6 @@ export class Panel {
   private readonly turn: Text;
   private readonly note: Text;
   private readonly seed: Text;
-  private readonly help: Text;
   private readonly pips: Text[] = [];
   private readonly buttons: { label: Text; icon: Phaser.GameObjects.Image; key: Text }[];
   private readonly log: Text[];
@@ -54,10 +54,8 @@ export class Panel {
     }));
     text(PANEL_X + 24, LOG_Y + 20, scanner(18, INK.white), 'POLICE SCANNER');
     this.log = Array.from({ length: LOG_LINES }, (_, i) => text(PANEL_X + 24, LOG_Y + 52 + i * 27, scanner(18)));
-    text(PANEL_X, 832, sign(20), 'R  Retry');
-    text(PANEL_X + 112, 832, sign(20), 'N  New run');
-    this.help = text(PANEL_X + 246, 832, sign(20), 'H  Help');
-    this.seed = text(RIGHT, 832, sign(20)).setOrigin(1, 0);
+    for (const b of LINK_BUTTONS) text(b.x + b.width / 2, b.y + b.height / 2 + 3, sign(19), LINKS[b.id]).setOrigin(0.5);
+    this.seed = text(RIGHT, 836, sign(19)).setOrigin(1, 0);
   }
 
   render(s: GameState, mode: Mode, hover: Button | null): void {
@@ -66,9 +64,12 @@ export class Panel {
     this.drawSign(s, mode);
     this.drawHeat(s);
     this.turn.setText(`Turn ${s.turn}`);
-    this.help.setAlpha(s.status === 'playing' ? 1 : 0.35);
+    for (const b of LINK_BUTTONS) {
+      if (hover === b.id) g.fillStyle(COLORS.paint).fillRoundedRect(b.x, b.y, b.width, b.height, 10);
+      g.lineStyle(3, COLORS.ink).strokeRoundedRect(b.x, b.y, b.width, b.height, 10);
+    }
     this.seed.setText(`Seed ${s.seed}`);
-    this.note.setText(dispatchNote(s.dispatchThresholds));
+    this.note.setText(dispatchNote(s));
 
     panelButtons(s, mode).forEach((b, i) => {
       const { label, icon, key } = this.buttons[i]!;
@@ -98,10 +99,10 @@ export class Panel {
     g.fillStyle(COLORS.sign).fillRoundedRect(PANEL_X, 40, PANEL_WIDTH, 196, 18);
     g.lineStyle(5, COLORS.paint).strokeRoundedRect(PANEL_X + 9, 49, PANEL_WIDTH - 18, 178, 11);
     g.fillStyle(COLORS.paint).fillRect(PANEL_X + 32, 118, PANEL_WIDTH - 64, 4);
-    const text = signText(s, mode.kind === 'aim' ? decoyResponder(s, mode.cursor) : null);
+    const text = signText(s, mode.kind === 'aim' ? decoyResponder(s, mode.cursor) : null, crewDanger(s, previewFor(s, mode)));
     this.first.left.setText(text.first.left);
     this.first.right.setText(text.first.right);
-    this.second.setText(text.second);
+    this.second.setText(text.second).setColor(text.urgent ? INK.yellow : INK.white);
   }
 
   private drawHeat(s: GameState): void {

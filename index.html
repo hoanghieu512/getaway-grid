@@ -12,10 +12,19 @@
       /* Fixed and clipped, so the margins Phaser centers the canvas with cannot grow the page. */
       #game { position: fixed; inset: 0; overflow: hidden; }
       #game canvas { display: block; }
+      #rotate { display: none; }
+      @media (orientation: portrait) and (pointer: coarse) and (max-width: 700px) {
+        #rotate {
+          display: block; position: fixed; z-index: 1; top: 8%; left: 6%; right: 6%; padding: 18px 16px 14px;
+          border-radius: 14px; background: #17181a; color: #fff; pointer-events: none; text-align: center;
+          font: 700 20px/1.3 "Overpass", sans-serif;
+        }
+      }
     </style>
   </head>
   <body>
     <div id="game"></div>
+    <div id="rotate">Rotate your phone or play on a computer</div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -16,10 +16,10 @@ Open the printed localhost URL. Your first run is always Harbor Block. After tha
 Controls:
 
 - Arrows, WASD or a click on a neighbouring cell to move, Space or the Wait button to wait.
-- `1` drops smoke: the crew cannot be seen for 3 turns, but a patrol can still walk into it.
-- `2` aims a decoy: pick a highlighted cell, and the nearest patrol leaves its route to check it.
-- `R` retries the seed, `N` starts a new one.
-- `H` replays the tips.
+- `1` drops smoke on the cells around the crew for 3 turns, counting this one. Nobody sees into it, but it stays where it was dropped and a patrol can still drive through. It uses the turn.
+- `2` aims a decoy: pick a highlighted cell, and the patrol nearest that cell leaves its route to check it. That patrol can still see the crew. It uses the turn.
+- `R` retries the seed, `N` starts a new one. Both ask first in the middle of a run.
+- `H` replays the tips, also after a run. All three can be clicked.
 
 Your first run comes with six short tips. Each one lights up the part of the screen it talks about, at the moment you need it. `Esc` or the button skips them. After a bust, the board lights up the cell and whoever caught or saw you.
 

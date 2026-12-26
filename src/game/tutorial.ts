@@ -3,6 +3,7 @@ import { dispatchNote } from './copy';
 import {
   BOARD_X,
   cellCorner,
+  contains,
   dangerCells,
   deadlyCells,
   HEAT_AREA,
@@ -39,9 +40,18 @@ function isDue(state: GameState, id: TipId, tour: boolean): boolean {
   return state.turn >= FIRST_TURN[id];
 }
 
+export const lessonState = (state: GameState): GameState =>
+  state.status === 'playing' ? state : { ...state, status: 'playing' };
+
 export function dueTip(state: GameState, coach: Coach): TipId | null {
-  if (state.status !== 'playing') return null;
-  return TIPS.find((id) => !coach.seen.includes(id) && isDue(state, id, coach.tour)) ?? null;
+  if (state.status !== 'playing' && !coach.tour) return null;
+  const lesson = lessonState(state);
+  return TIPS.find((id) => !coach.seen.includes(id) && isDue(lesson, id, coach.tour)) ?? null;
+}
+
+export function nextLabel(state: GameState, coach: Coach, id: TipId): string {
+  if (dueTip(state, markSeen(coach, id))) return 'Next';
+  return id === 'goal' ? 'Got it, drive one cell' : 'Got it';
 }
 
 export const markSeen = (coach: Coach, id: TipId): Coach => ({ ...coach, seen: [...coach.seen, id] });
@@ -63,19 +73,24 @@ export function tipText(state: GameState, id: TipId): { title: string; body: str
     case 'watched':
       return {
         title: 'Yellow boxes are watched',
-        body: 'End your turn on one and you are seen.\n\nA camera adds 1 heat, a cop adds 2.',
+        body: 'They show where cops and cameras look after your next move.\n\nMove into one, or stay in one, and you are seen.\n\nA camera adds 1 heat, a cop adds 2.',
       };
-    case 'heat':
-      return { title: `Heat ${state.maxHeat} ends the run`, body: `Each sighting adds heat, and it never goes down.\n\n${dispatchNote(state.dispatchThresholds)}` };
+    case 'heat': {
+      const answers = `${dispatchNote({ ...state, hasLoot: false })} With the package, they close the exit nearest you if another stays open.`;
+      return {
+        title: `Heat ${state.maxHeat} ends the run`,
+        body: `Each sighting adds heat, and it never goes down.\n\n${answers}`,
+      };
+    }
     case 'tools':
       return {
         title: 'In trouble?',
-        body: 'Smoke hides you for 3 turns.\nDecoy lures a cop to a cell you pick.\nWait skips your move.\n\nYou get one smoke and one decoy.',
+        body: 'Smoke hides the cells around you for 3 turns, counting this one. It stays where you drop it.\n\nDecoy lures the cop nearest the cell you pick. It can still see you.\n\nEach uses your turn. You have one of each.',
       };
     case 'exits':
       return {
         title: 'Get out',
-        body: 'With the package, reach any green exit to win.\n\nFewer turns and less heat score more.',
+        body: 'With the package, reach any green exit to win.\n\nFewer turns and lower heat give more points.',
       };
   }
 }
@@ -101,20 +116,25 @@ export function tipHoles(state: GameState, id: TipId): Rect[] {
   }
 }
 
-const CARD_HEIGHT = 380;
+const CARD_HEIGHT: Record<TipId, number> = { goal: 380, cops: 380, watched: 440, heat: 440, tools: 490, exits: 380 };
 
 export function tipCard(id: TipId): Rect {
   const onBoard = id === 'heat' || id === 'tools';
   const x = onBoard ? BOARD_X + 9 * TILE - PANEL_WIDTH - 24 : PANEL_X;
-  return { x, y: 244, width: PANEL_WIDTH, height: CARD_HEIGHT };
+  return { x, y: 244, width: PANEL_WIDTH, height: CARD_HEIGHT[id] };
 }
 
 export function skipButton(id: TipId): Rect {
   const card = tipCard(id);
-  return { x: card.x + card.width - 154, y: card.y + card.height - 78, width: 126, height: 50 };
+  return { x: card.x + card.width - 142, y: card.y + card.height - 88, width: 114, height: 60 };
 }
 
-export function tipButtonAt(at: Vec, id: TipId): 'skip' | null {
-  const b = skipButton(id);
-  return at.x >= b.x && at.x < b.x + b.width && at.y >= b.y && at.y < b.y + b.height ? 'skip' : null;
+export function nextButton(id: TipId): Rect {
+  const card = tipCard(id);
+  return { x: card.x + 28, y: card.y + card.height - 88, width: 300, height: 60 };
+}
+
+export function tipButtonAt(at: Vec, id: TipId): 'skip' | 'next' | null {
+  if (contains(skipButton(id), at)) return 'skip';
+  return contains(nextButton(id), at) ? 'next' : null;
 }

@@ -18,6 +18,7 @@ export const INK = {
   yellow: '#ffc800',
   amber: '#ffb000',
   alert: '#ff7a6b',
+  stop: '#d2202f',
   good: '#7fe0a8',
   off: '#8d9196',
 } as const;

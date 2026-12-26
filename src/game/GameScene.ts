@@ -1,9 +1,12 @@
 import * as Phaser from 'phaser';
 import { step } from '../engine/engine';
+import { add, DELTA } from '../engine/geometry';
 import { startRun } from '../engine/generator';
 import type { Action, GameState, Vec } from '../engine/types';
 import type { Drawing } from './art';
+import { AskOverlay } from './ask';
 import { Board } from './board';
+import { blockedText } from './copy';
 import { EndOverlay } from './end';
 import {
   chooseSeed,
@@ -24,8 +27,8 @@ import { Panel } from './panel';
 import { COLORS, DENSITY } from './theme';
 import { TipOverlay } from './tips';
 import { createTitle } from './title';
-import { COACH_DONE, dueTip, FULL_TOUR, isCoachDone, markSeen, NEW_COACH, tipButtonAt, type Coach } from './tutorial';
-import { buttonAt, cellAt, heatGain, HEIGHT, WIDTH } from './view';
+import { COACH_DONE, dueTip, FULL_TOUR, isCoachDone, lessonState, markSeen, NEW_COACH, tipButtonAt, type Coach } from './tutorial';
+import { askButtonAt, buttonAt, cellAt, heatGain, HEIGHT, WIDTH } from './view';
 
 const storage = () => window.localStorage;
 const TIP_GUARD_MS = 350;
@@ -38,6 +41,9 @@ export class GameScene extends Phaser.Scene {
   private panel!: Panel;
   private end!: EndOverlay;
   private tips!: TipOverlay;
+  private ask!: AskOverlay;
+  private lesson!: GameState;
+  private lessonSource: GameState | null = null;
   private coach: Coach = NEW_COACH;
   private tipSince = 0;
   private title!: Phaser.GameObjects.Container;
@@ -56,6 +62,7 @@ export class GameScene extends Phaser.Scene {
     this.board = new Board(this, this.calm);
     this.end = new EndOverlay(this, this.calm);
     this.tips = new TipOverlay(this, this.calm);
+    this.ask = new AskOverlay(this);
     this.title = createTitle(this);
 
     // Phaser only captures unmodified presses, so browser shortcuts still work.
@@ -106,13 +113,21 @@ export class GameScene extends Phaser.Scene {
   }
 
   private buttonUnder(at: Vec): Button | null {
-    return this.mode.kind === 'tip' ? tipButtonAt(at, this.mode.tip) : buttonAt(at, this.state);
+    if (this.mode.kind === 'tip') return tipButtonAt(at, this.mode.tip);
+    return this.mode.kind === 'ask' ? askButtonAt(at) : buttonAt(at, this.state);
   }
 
   private enter(mode: Mode): void {
     const tip = mode.kind === 'play' ? dueTip(this.state, this.coach) : null;
     this.mode = tip ? { kind: 'tip', tip } : mode;
-    if (tip) this.tipSince = this.time.now;
+    if (tip) {
+      this.tipSince = this.time.now;
+      if (this.lessonSource !== this.state) this.lesson = lessonState(this.state);
+      this.lessonSource = this.state;
+    } else if (mode.kind === 'play' && this.coach.tour) {
+      this.coach = COACH_DONE;
+      markCoached(storage);
+    }
   }
 
   private setCoach(coach: Coach): void {
@@ -160,11 +175,20 @@ export class GameScene extends Phaser.Scene {
     if (!this.calm) this.cameras.main.shake(140, 0.004);
   }
 
+  private refuse(action: Action): void {
+    this.bump();
+    if (action.kind !== 'move') return;
+    const { player } = this.state;
+    const target = add(player, DELTA[action.dir]);
+    const onBoard = this.state.tiles[target.y]?.[target.x] !== undefined;
+    this.board.popBlocked(onBoard ? target : player, blockedText(this.state, target));
+  }
+
   private act(action: Action): void {
     const before = this.state;
     const after = step(before, action);
     if (after === before) {
-      if (before.status === 'playing') this.bump();
+      if (before.status === 'playing') this.refuse(action);
       return;
     }
     this.state = after;
@@ -185,10 +209,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   private render(): void {
-    this.board.render(this.state, this.mode);
-    this.panel.render(this.state, this.mode, this.hover);
-    this.end.render(this.state, this.hover);
-    this.tips.render(this.state, this.mode.kind === 'tip' ? this.mode.tip : null, this.hover);
+    const tip = this.mode.kind === 'tip' ? this.mode.tip : null;
+    const shown = tip ? this.lesson : this.state;
+    this.board.render(shown, this.mode);
+    this.panel.render(shown, this.mode, this.hover);
+    this.end.render(shown, this.hover);
+    this.tips.render(shown, tip, this.coach, this.hover);
+    this.ask.render(this.mode, this.hover);
     this.title.setVisible(this.mode.kind === 'title');
   }
 }
