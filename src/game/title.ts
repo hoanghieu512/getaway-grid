@@ -13,7 +13,7 @@ const ROUTE: readonly { drawing: Drawing; label: string; angle: number }[] = [
   { drawing: 'exit', label: 'Exit', angle: 90 },
 ];
 
-export function createTitle(scene: Phaser.Scene): Phaser.GameObjects.Container {
+export function createTitle(scene: Phaser.Scene, best: number): Phaser.GameObjects.Container {
   const g = scene.add.graphics();
   const parts: Phaser.GameObjects.GameObject[] = [g];
   const text = (x: number, y: number, content: string, style: Phaser.Types.GameObjects.Text.TextStyle) => {
@@ -48,6 +48,8 @@ export function createTitle(scene: Phaser.Scene): Phaser.GameObjects.Container {
   const middle = start.x + start.width / 2;
   text(middle, start.y + 58, 'Start driving', heavy(44, INK.white)).setOrigin(0.5);
   text(middle, start.y + 103, 'Press any key or click', sign(22, INK.yellow)).setOrigin(0.5);
+
+  if (best > 0) text(middle, 842, `Best run: ${best}`, sign(26)).setOrigin(0.5);
 
   return scene.add.container(0, 0, parts).setDepth(20);
 }

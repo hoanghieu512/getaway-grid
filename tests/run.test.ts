@@ -17,7 +17,7 @@ import {
 import { MAX_SEED } from '../src/engine/rng';
 import { solveClean } from '../src/engine/solver';
 import type { GameState } from '../src/engine/types';
-import { placeText, runEndText, stopText } from '../src/game/copy';
+import { placeText, runEndText, scannerLines, stopText } from '../src/game/copy';
 import { cameraAt, at, wait } from './helpers';
 
 const clear = (run: Run, changes: Partial<GameState> = {}): Run => ({
@@ -91,6 +91,7 @@ describe('between blocks', () => {
     const seen = step(open, wait);
     expect(seen.heat).toBe(4);
     expect(seen.decisions).toHaveLength(1);
+    expect(scannerLines(seen).map((l) => l.text)).toContain('Camera saw you: +1 heat (4/5)');
   });
 });
 
@@ -108,15 +109,19 @@ describe('score of a run', () => {
     expect(runEndText(won)).toMatchObject({
       escaped: true,
       detail: '50 turns, 5 heat picked up',
-      scores: [{ score: '500' }, { score: '900' }, { score: '600' }, { label: 'Total', score: '2000' }],
+      scores: [{ score: '500' }, { score: '900' }, { score: '600' }, { label: 'Total', score: '2000' }, { label: 'New best', score: '2000' }],
     });
     const lost = bust(run);
     expect([runStatus(lost), runScore(lost)]).toEqual(['lost', 1400]);
     expect(runEndText(lost)).toMatchObject({
       title: 'BUSTED',
       cause: 'You drove into Cop 7.',
-      scores: [{ score: '500' }, { score: '900' }, { score: '-' }, { score: '1400' }],
+      scores: [{ score: '500' }, { score: '900' }, { score: '-' }, { score: '1400' }, { label: 'New best' }],
     });
+    expect(runEndText(won, 2000)!.scores.at(-1)).toEqual({ label: 'Best', score: '2000' });
+    expect(runEndText(lost, 2000)).toMatchObject({ newBest: false });
+    expect(runEndText(lost, 2000)!.scores.at(-1)).toEqual({ label: 'Best', score: '2000' });
+    expect(runEndText(bust(beginRun(1)))!.scores.at(-1)).toEqual({ label: 'Best', score: '-' });
   });
 
   it('keeps the end card for the end of the run', () => {

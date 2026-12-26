@@ -40,7 +40,10 @@ const BUST_ADVICE: Record<BustCause, string> = {
 function bustCause(state: GameState): string {
   const end = state.events.at(-1)!;
   if (end.cause !== 'heat') return bustLine(end);
-  const names = lastSightings(state).map((id) => (state.cameras.some((c) => c.id === id) ? 'A camera' : copName(id)));
+  const names = lastSightings(state).map((id, i) => {
+    if (!state.cameras.some((c) => c.id === id)) return copName(id);
+    return i === 0 ? 'A camera' : 'a camera';
+  });
   return `${names.join(' and ')} saw you: heat ${state.maxHeat} of ${state.maxHeat}.`;
 }
 
@@ -65,7 +68,7 @@ export interface ScannerLine {
 }
 
 export function scannerLines(state: GameState): ScannerLine[] {
-  let heat = 0;
+  let heat = state.heatAtStart;
   const seen = (who: string, gain: number) => {
     heat = Math.min(state.maxHeat, heat + gain);
     return `${who} saw you: +${gain} heat (${heat}/${state.maxHeat})`;
@@ -112,6 +115,19 @@ const DANGER_LINE: Record<CrewDanger, string> = {
   caught: 'Move or get caught',
   seen: 'Move or be seen',
 };
+
+const SMOKE_LINE: Record<CrewDanger, string> = {
+  caught: 'A cop still catches you',
+  seen: 'You would still be seen',
+};
+
+export function smokeSignText(danger: CrewDanger | null): SignText {
+  return {
+    first: { left: danger ? SMOKE_LINE[danger] : 'Smoke hides these cells', right: '' },
+    second: '1 drops it, Esc cancels',
+    urgent: false,
+  };
+}
 
 export function signText(state: GameState, responder: string | null, danger: CrewDanger | null): SignText {
   if (responder) {
@@ -206,9 +222,10 @@ export interface RunEndText {
   cause: string;
   detail: string;
   scores: { label: string; score: string }[];
+  newBest: boolean;
 }
 
-export function runEndText(run: Run): RunEndText | null {
+export function runEndText(run: Run, previousBest = 0): RunEndText | null {
   const status = runStatus(run);
   if (status !== 'won' && status !== 'lost') return null;
   const results = blockResults(run);
@@ -216,10 +233,13 @@ export function runEndText(run: Run): RunEndText | null {
     label: `Block ${i + 1}`,
     score: String(results[i]?.score ?? '-'),
   }));
-  scores.push({ label: 'Total', score: String(runScore(run)) });
+  const total = runScore(run);
+  const newBest = total > previousBest;
+  scores.push({ label: 'Total', score: String(total) });
+  scores.push({ label: newBest ? 'New best' : 'Best', score: String(Math.max(total, previousBest) || '-') });
   if (status === 'lost') {
     const { title, cause, score } = endText(run.game)!;
-    return { escaped: false, title, cause, detail: score, scores };
+    return { escaped: false, title, cause, detail: score, scores, newBest };
   }
   const turns = results.reduce((sum, b) => sum + b.turns, 0);
   const heat = results.reduce((sum, b) => sum + b.heatGained, 0);
@@ -229,5 +249,6 @@ export function runEndText(run: Run): RunEndText | null {
     cause: `All ${BLOCKS_PER_RUN} blocks cleared`,
     detail: `${turns} turns, ${heat} heat picked up`,
     scores,
+    newBest,
   };
 }

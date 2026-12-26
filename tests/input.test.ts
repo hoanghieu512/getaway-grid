@@ -12,7 +12,10 @@ import {
   moveCursor,
   randomSeed,
   readFinished,
+  readBest,
   resolve,
+  saveBest,
+  smokeCells,
   toolReady,
   type Mode,
 } from '../src/game/input';
@@ -140,8 +143,34 @@ describe('resolve', () => {
     expect(resolve(play, state, { kind: 'new' }, true)).toEqual({ kind: 'mode', mode: { kind: 'ask', ask: 'new' } });
   });
 
-  it('uses smoke as a turn', () => {
-    expect(resolve(play, state, { kind: 'tool', tool: 'smoke' })).toEqual({ kind: 'act', action: { kind: 'smoke' } });
+  it('shows the smoke first and drops it on the second press or click', () => {
+    const preview: Mode = { kind: 'smoke' };
+    const drop = { kind: 'act', action: { kind: 'smoke' } };
+    expect(resolve(play, state, { kind: 'tool', tool: 'smoke' })).toEqual({ kind: 'mode', mode: preview });
+    for (const key of ['1', ' ', 'Enter']) expect(resolve(preview, state, press(key, {}, 'smoke')!), key).toEqual(drop);
+    const cells = smokeCells(state);
+    expect(cells).toEqual(step(state, { kind: 'smoke' }).smoke[0]!.cells);
+    for (const cell of cells) expect(commandForClick(preview, state, cell, null)).toEqual({ kind: 'confirm' });
+    expect(commandForClick(preview, state, at(10, 1), 'smoke')).toEqual({ kind: 'confirm' });
+  });
+
+  it('opens Help with H while a tool is in hand', () => {
+    for (const mode of ['play', 'smoke', 'aim', 'stop'] as const) expect(press('h', {}, mode), mode).toEqual({ kind: 'help' });
+    expect(press('h', {}, 'ask')).toEqual({ kind: 'cancel' });
+  });
+
+  it('leaves the smoke preview without a turn', () => {
+    const preview: Mode = { kind: 'smoke' };
+    for (const key of ['Escape', 'ArrowUp', 'd']) expect(press(key, {}, 'smoke'), key).toEqual({ kind: 'cancel' });
+    expect(press('Shift', {}, 'smoke')).toBeNull();
+    for (const button of [null, 'wait'] as const) {
+      expect(commandForClick(preview, state, at(5, 5), button)).toEqual({ kind: 'cancel' });
+    }
+    expect(resolve(preview, state, { kind: 'cancel' })).toEqual({ kind: 'mode', mode: play });
+    expect(press('2', {}, 'smoke')).toEqual({ kind: 'tool', tool: 'decoy' });
+    expect(commandForClick(preview, state, at(10, 1), 'decoy')).toEqual({ kind: 'tool', tool: 'decoy' });
+    expect(commandForClick(preview, state, at(10, 8), 'retry')).toEqual({ kind: 'retry' });
+    expect(smokeCells({ ...state, smokeCharges: 0 })).toEqual([]);
   });
 
   it('opens aim mode on the legal cell farthest from the crew', () => {
@@ -328,6 +357,28 @@ describe('finished-run flag', () => {
       expect(() => markFinished(storage)).not.toThrow();
       expect(readFinished(storage)).toBe(false);
     }
+  });
+});
+
+describe('best score', () => {
+  it('keeps the highest score, and ignores broken or blocked storage', () => {
+    const items = new Map<string, string>();
+    const storage = () => ({
+      getItem: (name: string) => items.get(name) ?? null,
+      setItem: (name: string, value: string) => void items.set(name, value),
+    });
+    expect(readBest(storage)).toBe(0);
+    saveBest(storage, 0);
+    expect(items.size).toBe(0);
+    for (const score of [1400, 2300, 900]) saveBest(storage, score);
+    expect(readBest(storage)).toBe(2300);
+    for (const name of [...items.keys()]) items.set(name, 'abc');
+    expect(readBest(storage)).toBe(0);
+    const refuse = (): never => {
+      throw new Error('SecurityError');
+    };
+    expect(() => saveBest(refuse, 5)).not.toThrow();
+    expect(readBest(refuse)).toBe(0);
   });
 });
 

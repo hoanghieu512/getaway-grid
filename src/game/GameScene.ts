@@ -1,7 +1,7 @@
 import * as Phaser from 'phaser';
 import { step } from '../engine/engine';
 import { add, DELTA } from '../engine/geometry';
-import { beginRun, isUnderway, pickNext, runStatus, type StopPick, type Run } from '../engine/run';
+import { beginRun, isUnderway, pickNext, runScore, runStatus, type StopPick, type Run } from '../engine/run';
 import type { Action, GameState, Vec } from '../engine/types';
 import type { Drawing } from './art';
 import { AskOverlay } from './ask';
@@ -16,9 +16,11 @@ import {
   markCoached,
   markFinished,
   randomSeed,
+  readBest,
   readCoached,
   readFinished,
   resolve,
+  saveBest,
   type Button,
   type Command,
   type Mode,
@@ -48,6 +50,8 @@ export class GameScene extends Phaser.Scene {
   private lessonSource: GameState | null = null;
   private coach: Coach = NEW_COACH;
   private tipSince = 0;
+  private best = 0;
+  private previousBest = 0;
   private title!: Phaser.GameObjects.Container;
 
   private readonly calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -60,13 +64,14 @@ export class GameScene extends Phaser.Scene {
     for (const [name, image] of this.drawings) this.textures.addImage(name, image);
     this.cameras.main.setBackgroundColor(COLORS.ground);
     this.cameras.main.setZoom(DENSITY).centerOn(WIDTH / 2, HEIGHT / 2);
+    this.best = readBest(storage);
     this.panel = new Panel(this);
     this.board = new Board(this, this.calm);
     this.end = new EndOverlay(this, this.calm);
     this.tips = new TipOverlay(this, this.calm);
     this.stop = new StopOverlay(this, this.calm);
     this.ask = new AskOverlay(this);
-    this.title = createTitle(this);
+    this.title = createTitle(this, this.best);
 
     // Phaser only captures unmodified presses, so browser shortcuts still work.
     const { UP, DOWN, LEFT, RIGHT, SPACE } = Phaser.Input.Keyboard.KeyCodes;
@@ -222,11 +227,19 @@ export class GameScene extends Phaser.Scene {
     if (after.status !== 'playing') {
       markFinished(storage);
       markCoached(storage);
+      this.recordBest();
     }
     this.render();
     this.board.clearPopup();
     const gain = heatGain(before, after);
-    if (gain > 0) this.board.popHeat(after.player, gain);
+    if (gain > 0) this.board.popHeat(after, gain);
+  }
+
+  private recordBest(): void {
+    if (runStatus(this.heist) === 'between') return;
+    this.previousBest = this.best;
+    this.best = Math.max(this.best, runScore(this.heist));
+    saveBest(storage, this.best);
   }
 
   private render(): void {
@@ -234,7 +247,7 @@ export class GameScene extends Phaser.Scene {
     const shown = tip ? this.lesson : this.state;
     this.board.render(shown, this.mode);
     this.panel.render(shown, this.heist, this.mode, this.hover);
-    this.end.render(this.heist, !tip, this.hover);
+    this.end.render(this.heist, !tip, this.previousBest, this.hover);
     this.stop.render(this.heist, !tip && runStatus(this.heist) === 'between', this.hover);
     this.tips.render(shown, tip, this.coach, this.hover);
     this.ask.render(this.mode, this.hover);

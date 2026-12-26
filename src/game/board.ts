@@ -5,7 +5,7 @@ import type { Camera, Dir, GameState, Patrol, Vec } from '../engine/types';
 import { cameraFacing, patrolFacing } from '../engine/vision';
 import type { Drawing } from './art';
 import { copPlate, exitSide } from './copy';
-import type { Mode } from './input';
+import { smokeCells, type Mode } from './input';
 import { paintSpotlight, spotlight } from './spotlight';
 import { COLORS, DENSITY, heavy, INK, sign } from './theme';
 import {
@@ -22,6 +22,8 @@ import {
   isCopOnCrew,
   isPackageCovered,
   patrolPlacements,
+  patrolSpot,
+  popupSpot,
   previewFor,
   TILE,
 } from './view';
@@ -102,6 +104,7 @@ export class Board {
     if (decoy) this.sign('decoy', decoy);
 
     if (mode.kind === 'aim') this.drawTargets(legalDecoyTargets(s), mode.cursor);
+    if (mode.kind === 'smoke') this.drawSmokePreview(smokeCells(s));
     if (playing) this.drawNextSteps(s.patrols, preview.patrols);
 
     this.driveCrew(s, moved);
@@ -112,9 +115,11 @@ export class Board {
         if (!isCopOnCrew(s)) this.drawCrewAlarm(cell);
         continue;
       }
-      if (!s.patrols.some((p) => eq(p.pos, cell))) continue;
+      const standing = s.patrols.filter((p) => eq(p.pos, cell)).length;
+      if (standing === 0) continue;
       const at = cellCorner(cell);
-      this.marks.add(this.image('noEntry', at.x + TILE - 15, at.y + 15).setScale(0.34 / DENSITY));
+      const inset = standing > 1 ? 2 : 15;
+      this.marks.add(this.image('noEntry', at.x + TILE - inset, at.y + inset).setScale(0.34 / DENSITY));
     }
     if (playing) this.drawPlates(s);
     if (mode.kind === 'aim') this.drawResponder(s, mode.cursor);
@@ -123,27 +128,29 @@ export class Board {
     this.previous = s;
   }
 
-  popHeat(cell: Vec, amount: number): void {
-    this.pop(cell, `+${amount} heat`, INK.stop, 68);
+  popHeat(s: GameState, amount: number): void {
+    this.pop(`+${amount} heat`, INK.stop, (size) => popupSpot(s, size));
   }
 
   popBlocked(cell: Vec, text: string): void {
-    this.pop(cell, text, INK.ink, 0);
+    this.pop(text, INK.ink, ({ width }) => {
+      const { x, y } = cellCenter(cell);
+      return { x: Math.max(BOARD_X + width / 2, Math.min(BOARD_X + BOARD_SIZE - width / 2, x)), y };
+    });
   }
 
-  private pop(cell: Vec, content: string, backgroundColor: string, rise: number): void {
+  private pop(content: string, backgroundColor: string, place: (size: { width: number; height: number }) => Vec): void {
     this.clearPopup();
-    const at = cellCenter(cell);
     const popup = this.scene.add
-      .text(at.x, at.y - rise, content, {
+      .text(0, 0, content, {
         ...heavy(26, INK.white),
         backgroundColor,
         padding: { left: 12, right: 12, top: 7, bottom: 2 },
       })
       .setOrigin(0.5)
       .setDepth(DEPTH.popup);
-    if (popup.y < BOARD_Y + 20) popup.setY(at.y + rise);
-    popup.setX(Math.max(BOARD_X + popup.width / 2, Math.min(BOARD_X + BOARD_SIZE - popup.width / 2, popup.x)));
+    const at = place(popup);
+    popup.setPosition(at.x, at.y);
     this.popup = popup;
     this.scene.tweens.add({
       targets: popup,
@@ -281,7 +288,7 @@ export class Board {
       if (!moved) return;
       const before = this.previous?.patrols.find((q) => q.id === p.id);
       const near = before && manhattan(before.pos, p.pos) === 1;
-      if (near) this.drive(cop.body, to, cellCenter(before.pos));
+      if (near) this.drive(cop.body, to, patrolSpot(this.previous!, p.id)!);
       else {
         this.scene.tweens.killTweensOf(cop.body);
         cop.body.setPosition(to.x, to.y);
@@ -363,6 +370,19 @@ export class Board {
     backing.fillStyle(COLORS.ground).fillCircle(center.x, center.y, 25);
     backing.lineStyle(3, COLORS.ink).strokeCircle(center.x, center.y, 25);
     this.marks.add([backing, this.image('package', center.x, center.y).setScale(0.56 / DENSITY)]);
+  }
+
+  private drawSmokePreview(cells: readonly Vec[]): void {
+    for (const cell of cells) this.sign('smoke', cell).setAlpha(0.6);
+    const frame = this.scene.add.graphics();
+    for (const [width, color] of [[9, COLORS.ink], [4, COLORS.paint]] as const) {
+      frame.lineStyle(width, color);
+      for (const cell of cells) {
+        const at = cellCorner(cell);
+        frame.strokeRoundedRect(at.x + 5, at.y + 5, TILE - 10, TILE - 10, 10);
+      }
+    }
+    this.marks.add(frame);
   }
 
   private drawTargets(targets: readonly Vec[], cursor: Vec): void {

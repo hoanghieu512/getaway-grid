@@ -20,6 +20,7 @@ import {
   ASK_PANEL,
   askButtonAt,
   contains,
+  crewDanger,
   LINK_BUTTONS,
   heatPips,
   isCopOnCrew,
@@ -29,6 +30,8 @@ import {
   PANEL_WIDTH,
   PANEL_X,
   patrolPlacements,
+  patrolSpot,
+  popupSpot,
   previewFor,
   TILE,
 } from '../src/game/view';
@@ -319,6 +322,24 @@ describe('patrol drawing', () => {
     }
   });
 
+  it('keeps a pair clear of each other and above their two plates', () => {
+    const [a, b] = patrolPlacements([unit('A', 1, 1), unit('B', 1, 1)], at(5, 5));
+    const carLength = 70 * a!.scale;
+    expect(b!.offset.x - a!.offset.x).toBeGreaterThanOrEqual(carLength);
+    expect(a!.offset.y).toBe(b!.offset.y);
+    expect(a!.offset.y).toBeLessThan(0);
+  });
+
+  it('tells where each car of a shared cell is drawn, so it can drive off from there', () => {
+    const state = { ...quiet(), player: at(5, 5), patrols: [unit('A', 1, 1), unit('B', 1, 1), unit('C', 3, 1)] };
+    const [a, b] = patrolPlacements(state.patrols, state.player);
+    const center = cellCenter(at(1, 1));
+    expect(patrolSpot(state, 'A')).toEqual(at(center.x + a!.offset.x, center.y + a!.offset.y));
+    expect(patrolSpot(state, 'B')).toEqual(at(center.x + b!.offset.x, center.y + b!.offset.y));
+    expect(patrolSpot(state, 'C')).toEqual(cellCenter(at(3, 1)));
+    expect(patrolSpot(state, 'D')).toBeNull();
+  });
+
   it('moves a patrol off centre when it stands on the crew', () => {
     const [placed] = patrolPlacements([unit('A', 1, 1)], at(1, 1));
     expect(apart(placed!.offset, at(0, 0))).toBeGreaterThan(30);
@@ -364,9 +385,44 @@ describe('panel', () => {
     expect(panelButtons(over, play).map((b) => b.ready)).toEqual([false, false, false]);
   });
 
+  it('lights the smoke plate and previews what the smoke would hide', () => {
+    const state = { ...quiet(), cameras: [cameraAt(at(1, 1), ['E'])], player: at(3, 1) };
+    const open = { ...state, tiles: state.tiles.map((row) => row.map(() => 'street' as const)) };
+    const mode: Mode = { kind: 'smoke' };
+    expect(panelButtons(open, mode).map((b) => b.active)).toEqual([true, false, false]);
+    expect(crewDanger(open, previewFor(open, play))).toBe('seen');
+    expect(crewDanger(open, previewFor(open, mode))).toBeNull();
+  });
+
   it('lights the decoy plate while aiming', () => {
     const state = createGame(1);
     const mode: Mode = { kind: 'aim', cursor: legalDecoyTargets(state)[0]! };
     expect(panelButtons(state, mode).map((b) => b.active)).toEqual([false, true, false]);
+  });
+});
+
+describe('heat label', () => {
+  const size = { width: 120, height: 42 };
+  const covered = (spot: { x: number; y: number }) =>
+    [-60, 0, 59].flatMap((x) => [-37, 0, 20].map((y) => key(cellAt(at(spot.x + x, spot.y + y)))));
+
+  it('stays on the board and off every exit, wherever the crew is', () => {
+    for (const seed of [1, 2, 3, 53, 505]) {
+      const state = createGame(seed);
+      const exits = state.exits.map((e) => key(e.pos));
+      state.tiles.forEach((row, y) =>
+        row.forEach((tile, x) => {
+          if (tile === 'wall') return;
+          const spot = popupSpot({ ...state, player: at(x, y) }, size);
+          for (const cell of covered(spot)) expect(exits, `${seed}:${x},${y}`).not.toContain(cell);
+          expect(contains({ x: 54 + 60, y: 54 + 21, width: 792 - 119, height: 792 - 41 }, spot)).toBe(true);
+        }),
+      );
+    }
+  });
+
+  it('sits above the crew when nothing is in the way', () => {
+    const state = { ...quiet(), exits: [], player: at(4, 4), loot: at(0, 0) };
+    expect(popupSpot(state, size)).toEqual({ x: cellCenter(at(4, 4)).x, y: cellCenter(at(4, 4)).y - 68 });
   });
 });

@@ -4,7 +4,7 @@ import { PICKS, type StopPick } from '../engine/run';
 import type { GameState, Patrol, Vec } from '../engine/types';
 import { visionMap } from '../engine/vision';
 import { lastSightings, type CrewDanger } from './copy';
-import { toolReady, type Button, type Mode } from './input';
+import { toolInHand, toolReady, type Button, type Mode } from './input';
 
 export const WIDTH = 1440;
 export const HEIGHT = 900;
@@ -101,7 +101,7 @@ export function buttonAt(at: Vec, state: GameState): Button | null {
 export const askButtonAt = (at: Vec): Button | null => ASK_BUTTONS.find((b) => contains(b, at))?.id ?? null;
 
 export function previewFor(state: GameState, mode: Mode): ReturnType<typeof previewThreats> {
-  return previewThreats(state, mode.kind === 'aim' ? { kind: 'decoy', target: mode.cursor } : { kind: 'wait' });
+  return previewThreats(state, toolInHand(mode) ?? { kind: 'wait' });
 }
 
 export function dangerCells(state: GameState, preview: ReturnType<typeof previewThreats>): Vec[] {
@@ -147,8 +147,8 @@ export function bustCells(state: GameState): Vec[] {
 }
 
 const SPREAD_PAIR: readonly Vec[] = [
-  { x: -19, y: -8 },
-  { x: 19, y: 8 },
+  { x: -22, y: -14 },
+  { x: 22, y: -14 },
 ];
 const SPREAD_CROWD: readonly Vec[] = [
   { x: -21, y: -16 },
@@ -169,8 +169,14 @@ export function patrolPlacements(patrols: readonly Patrol[], crew: Vec): { offse
     const onCrew = eq(p.pos, crew);
     if (sharing === 1 && !onCrew) return { offset: { x: 0, y: 0 }, scale: 1 };
     const spread = onCrew ? SPREAD_BESIDE_CREW : sharing === 2 ? SPREAD_PAIR : SPREAD_CROWD;
-    return { offset: spread[slot % spread.length]!, scale: onCrew || sharing > 2 ? 0.62 : 0.8 };
+    return { offset: spread[slot % spread.length]!, scale: onCrew || sharing > 2 ? 0.62 : 0.6 };
   });
+}
+
+export function patrolSpot(state: GameState, id: string): Vec | null {
+  const i = state.patrols.findIndex((p) => p.id === id);
+  if (i < 0) return null;
+  return add(cellCenter(state.patrols[i]!.pos), patrolPlacements(state.patrols, state.player)[i]!.offset);
 }
 
 export function errandOf(state: GameState, p: Patrol): 'lured' | 'searching' | null {
@@ -198,8 +204,51 @@ export function panelButtons(state: GameState, mode: Mode) {
     ...b,
     label: labels[b.id],
     ready: b.id === 'wait' ? state.status === 'playing' : toolReady(state, b.id),
-    active: mode.kind === 'aim' && b.id === 'decoy',
+    active: toolInHand(mode)?.kind === b.id,
   }));
+}
+
+const POPUP_DRIFT = 16;
+
+export function popupSpot(state: GameState, size: { width: number; height: number }): Vec {
+  const crew = cellCenter(state.player);
+  const besideX = TILE / 2 + size.width / 2 + 6;
+  const half = size.width / 2;
+  const keepIn = (x: number) => Math.max(BOARD_X + half, Math.min(BOARD_X + BOARD_SIZE - half, x));
+  const spots: Vec[] = [
+    { x: keepIn(crew.x), y: crew.y - 68 },
+    { x: keepIn(crew.x), y: crew.y + 68 },
+    { x: crew.x + besideX, y: crew.y },
+    { x: crew.x - besideX, y: crew.y },
+  ];
+  const rectAt = (at: Vec): Rect => ({
+    x: at.x - half,
+    y: at.y - size.height / 2 - POPUP_DRIFT,
+    width: size.width,
+    height: size.height + POPUP_DRIFT,
+  });
+  const covers = (rect: Rect, cell: Vec) => {
+    const corner = cellCorner(cell);
+    return (
+      rect.x < corner.x + TILE && rect.x + rect.width > corner.x && rect.y < corner.y + TILE && rect.y + rect.height > corner.y
+    );
+  };
+  const cost = (at: Vec): number => {
+    const rect = rectAt(at);
+    const inside =
+      rect.x >= BOARD_X &&
+      rect.y >= BOARD_Y - POPUP_DRIFT &&
+      rect.x + rect.width <= BOARD_X + BOARD_SIZE &&
+      rect.y + rect.height <= BOARD_Y + BOARD_SIZE;
+    const count = (cells: readonly Vec[]) => cells.filter((cell) => covers(rect, cell)).length;
+    return (
+      (inside ? 0 : 1000) +
+      100 * count(state.exits.map((e) => e.pos)) +
+      10 * count(state.patrols.map((p) => p.pos)) +
+      count([...state.cameras.map((c) => c.pos), ...(state.hasLoot ? [] : [state.loot])])
+    );
+  };
+  return spots.reduce((best, at) => (cost(at) < cost(best) ? at : best));
 }
 
 /** Heat added by the turn that led from one state to the other. */

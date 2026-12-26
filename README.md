@@ -18,11 +18,13 @@ Your first run starts on Harbor Block. After that every seed builds its own thre
 Controls:
 
 - Arrows, WASD or a click on a neighbouring cell to move, Space or the Wait button to wait.
-- `1` drops smoke on the cells around the crew for 3 turns, counting this one. Nobody sees into it, but it stays where it was dropped and a patrol can still drive through. It uses the turn.
+- `1` shows which cells smoke would cover, `1` again drops it there for 3 turns, counting this one. Nobody sees into it, but it stays where it was dropped and a patrol can still drive through. It uses the turn.
 - `2` aims a decoy: pick a highlighted cell, and the patrol nearest that cell leaves its route to check it. That patrol can still see the crew. It uses the turn.
 - `1`, `2` and `3` pick between blocks.
 - `R` restarts the run from block 1, `N` starts a new one. Both ask first in the middle of a run.
 - `H` replays the tips, also after a run. All three can be clicked.
+
+The browser remembers your best run score and shows it on the title and at the end of a run.
 
 Your first run comes with six short tips. Each one lights up the part of the screen it talks about, at the moment you need it. `Esc` or the button skips them. After a bust, the board lights up the cell and whoever caught or saw you.
 

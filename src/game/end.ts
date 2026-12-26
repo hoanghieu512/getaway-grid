@@ -28,7 +28,7 @@ export class EndOverlay {
     this.cause = line(sign(28));
     this.score = line(sign(21));
     this.buttons = [line(sign(27, INK.white)), line(sign(27, INK.white))];
-    this.scores = Array.from({ length: BLOCKS_PER_RUN + 1 }, () => ({ label: line(sign(18)), score: line(heavy(32)) }));
+    this.scores = Array.from({ length: BLOCKS_PER_RUN + 2 }, () => ({ label: line(sign(18)), score: line(heavy(32)) }));
     const scores = this.scores.flatMap((s) => [s.label, s.score]);
     this.root = scene.add
       .container(0, 0, [this.g, this.title, this.cause, this.score, ...scores, ...this.buttons])
@@ -36,8 +36,8 @@ export class EndOverlay {
       .setVisible(false);
   }
 
-  render(run: Run, shown: boolean, hover: Button | null): void {
-    const text = shown ? runEndText(run) : null;
+  render(run: Run, shown: boolean, previousBest: number, hover: Button | null): void {
+    const text = shown ? runEndText(run, previousBest) : null;
     if (!text) {
       this.scene.tweens.killTweensOf(this.root);
       this.root.setVisible(false);
@@ -58,9 +58,10 @@ export class EndOverlay {
     this.score.setPosition(middle, y + 137).setText(text.detail).setColor(ink);
     text.scores.forEach((entry, i) => {
       const { label, score } = this.scores[i]!;
-      const at = middle + (i - (text.scores.length - 1) / 2) * 160;
-      label.setPosition(at, y + 170).setText(entry.label).setColor(ink);
-      score.setPosition(at, y + 201).setText(entry.score).setColor(ink);
+      const at = middle + (i - (text.scores.length - 1) / 2) * 140;
+      const color = text.escaped && text.newBest && i === text.scores.length - 1 ? INK.yellow : ink;
+      label.setPosition(at, y + 170).setText(entry.label).setColor(color);
+      score.setPosition(at, y + 201).setText(entry.score).setColor(color);
     });
     endButtons(player).forEach((b, i) => {
       g.fillStyle(hover === b.id ? COLORS.buttonHover : COLORS.ink).fillRoundedRect(b.x, b.y, b.width, b.height, 14);

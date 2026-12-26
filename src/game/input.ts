@@ -1,5 +1,5 @@
 import { TRAINING_SEED } from '../engine/generator';
-import { decoyResponder, legalDecoyTargets, step } from '../engine/engine';
+import { decoyResponder, legalDecoyTargets, previewThreats, step } from '../engine/engine';
 import { add, DELTA, DIRS, eq, manhattan } from '../engine/geometry';
 import { parseSeed } from '../engine/rng';
 import { PICKS, type StopPick } from '../engine/run';
@@ -10,6 +10,7 @@ export type Mode =
   | { kind: 'title' }
   | { kind: 'play' }
   | { kind: 'aim'; cursor: Vec }
+  | { kind: 'smoke' }
   | { kind: 'tip'; tip: TipId }
   | { kind: 'ask'; ask: 'retry' | 'new' }
   | { kind: 'stop' };
@@ -93,6 +94,7 @@ export function commandForKey(
     if (MODIFIER_KEYS.has(e.key)) return null;
     return { kind: k === 'Enter' ? 'confirm' : 'cancel' };
   }
+  if (k === 'h') return { kind: 'help' };
   const dir = KEY_TO_DIR[k];
 
   if (mode === 'aim') {
@@ -101,7 +103,12 @@ export function commandForKey(
     return dir ? { kind: 'cursor', dir } : null;
   }
 
-  if (k === 'h') return { kind: 'help' };
+  if (mode === 'smoke') {
+    if (k === 'Enter' || k === ' ' || k === '1') return { kind: 'confirm' };
+    if (k === '2') return { kind: 'tool', tool: 'decoy' };
+    return k === 'Escape' || dir ? { kind: 'cancel' } : null;
+  }
+
   if (mode === 'stop') {
     const pick = PICKS[Number(k) - 1];
     return pick ? { kind: 'pick', pick } : null;
@@ -132,10 +139,25 @@ export function commandForClick(mode: Mode, state: GameState, cell: Vec, button:
     if (decoyResponder(state, cell) === null) return { kind: 'cancel' };
     return { kind: 'act', action: { kind: 'decoy', target: cell } };
   }
+  if (mode.kind === 'smoke') {
+    if (button === 'decoy') return { kind: 'tool', tool: 'decoy' };
+    const drops = button === 'smoke' || smokeCells(state).some((c) => eq(c, cell));
+    return { kind: drops ? 'confirm' : 'cancel' };
+  }
   if (state.status !== 'playing') return null;
   if (button === 'smoke' || button === 'decoy') return { kind: 'tool', tool: button };
   const action: Action | null = button === 'wait' ? { kind: 'wait' } : actionForCell(state, cell);
   return action ? { kind: 'act', action } : null;
+}
+
+export function toolInHand(mode: Mode): Action | null {
+  if (mode.kind === 'smoke') return { kind: 'smoke' };
+  return mode.kind === 'aim' ? { kind: 'decoy', target: mode.cursor } : null;
+}
+
+export function smokeCells(state: GameState): readonly Vec[] {
+  const { smoke } = previewThreats(state, { kind: 'smoke' });
+  return smoke.length > state.smoke.length ? smoke.at(-1)!.cells : [];
 }
 
 export function toolReady(state: GameState, tool: Tool): boolean {
@@ -190,7 +212,7 @@ export function resolve(
       return { kind: 'mode', mode: { kind: 'play' } };
     case 'tool': {
       if (!toolReady(state, command.tool)) return { kind: 'reject' };
-      if (command.tool === 'smoke') return { kind: 'act', action: { kind: 'smoke' } };
+      if (command.tool === 'smoke') return { kind: 'mode', mode: { kind: 'smoke' } };
       const cursor = firstCursor(legalDecoyTargets(state), state.player);
       return cursor ? { kind: 'mode', mode: { kind: 'aim', cursor } } : { kind: 'reject' };
     }
@@ -199,9 +221,11 @@ export function resolve(
       const cursor = moveCursor(legalDecoyTargets(state), mode.cursor, command.dir);
       return { kind: 'mode', mode: { kind: 'aim', cursor } };
     }
-    case 'confirm':
+    case 'confirm': {
       if (mode.kind === 'ask') return { kind: mode.ask };
-      return mode.kind === 'aim' ? { kind: 'act', action: { kind: 'decoy', target: mode.cursor } } : null;
+      const action = toolInHand(mode);
+      return action && { kind: 'act', action };
+    }
   }
 }
 
@@ -238,3 +262,23 @@ export const readFinished = (storage: () => Pick<Storage, 'getItem'>) => readFla
 export const markFinished = (storage: () => Pick<Storage, 'setItem'>) => markFlag(storage, FINISHED_KEY);
 export const readCoached = (storage: () => Pick<Storage, 'getItem'>) => readFlag(storage, COACHED_KEY);
 export const markCoached = (storage: () => Pick<Storage, 'setItem'>) => markFlag(storage, COACHED_KEY);
+
+const BEST_KEY = 'getaway-grid:best';
+
+export function readBest(storage: () => Pick<Storage, 'getItem'>): number {
+  try {
+    const best = Number(storage().getItem(BEST_KEY));
+    return Number.isInteger(best) && best > 0 ? best : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function saveBest(storage: () => Pick<Storage, 'getItem' | 'setItem'>, score: number): void {
+  if (score <= readBest(storage)) return;
+  try {
+    storage().setItem(BEST_KEY, String(score));
+  } catch {
+    return;
+  }
+}

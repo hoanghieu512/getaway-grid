@@ -221,7 +221,7 @@ describe('endText', () => {
       ],
     };
     const over = step(state, wait);
-    expect(endText(over)!.cause).toMatch(/^(A camera and Cop 7|Cop 7 and A camera) saw you: heat 5 of 5\.$/);
+    expect(endText(over)!.cause).toMatch(/^(A camera and Cop 7|Cop 7 and a camera) saw you: heat 5 of 5\.$/);
     expect(endText(over)!.score).toMatch(/yellow box/);
     expect(bustCells(over)).toEqual([at(3, 1), at(5, 1), at(1, 1)]);
   });
