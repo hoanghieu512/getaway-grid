@@ -29,6 +29,7 @@ export class Panel {
   private readonly turn: Text;
   private readonly note: Text;
   private readonly seed: Text;
+  private readonly help: Text;
   private readonly pips: Text[] = [];
   private readonly buttons: { label: Text; icon: Phaser.GameObjects.Image; key: Text }[];
   private readonly log: Text[];
@@ -55,6 +56,7 @@ export class Panel {
     this.log = Array.from({ length: LOG_LINES }, (_, i) => text(PANEL_X + 24, LOG_Y + 52 + i * 27, scanner(18)));
     text(PANEL_X, 832, sign(20), 'R  Retry');
     text(PANEL_X + 112, 832, sign(20), 'N  New run');
+    this.help = text(PANEL_X + 246, 832, sign(20), 'H  Help');
     this.seed = text(RIGHT, 832, sign(20)).setOrigin(1, 0);
   }
 
@@ -64,6 +66,7 @@ export class Panel {
     this.drawSign(s, mode);
     this.drawHeat(s);
     this.turn.setText(`Turn ${s.turn}`);
+    this.help.setAlpha(s.status === 'playing' ? 1 : 0.35);
     this.seed.setText(`Seed ${s.seed}`);
     this.note.setText(dispatchNote(s.dispatchThresholds));
 

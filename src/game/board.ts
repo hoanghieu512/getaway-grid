@@ -6,9 +6,11 @@ import { cameraFacing, patrolFacing } from '../engine/vision';
 import type { Drawing } from './art';
 import { copPlate, exitSide } from './copy';
 import type { Mode } from './input';
+import { paintSpotlight, spotlight } from './spotlight';
 import { COLORS, DENSITY, heavy, INK, sign } from './theme';
 import {
   activeDecoy,
+  bustCells,
   BOARD_SIZE,
   BOARD_X,
   BOARD_Y,
@@ -112,6 +114,7 @@ export class Board {
     if (playing) this.drawPlates(s);
     if (mode.kind === 'aim') this.drawResponder(s, mode.cursor);
     if (!s.hasLoot && packageCovered) this.drawPackageBadge(s.loot);
+    if (s.status === 'busted') this.drawBust(s);
     this.previous = s;
   }
 
@@ -319,6 +322,14 @@ export class Board {
       label.setPosition(corner.x + 9, y + 2);
       this.marks.add([plate, label]);
     }
+  }
+
+  private drawBust(s: GameState): void {
+    const g = this.scene.add.graphics();
+    const board = { x: BOARD_X, y: BOARD_Y, width: BOARD_SIZE, height: BOARD_SIZE };
+    const holes = bustCells(s).map((cell) => ({ ...cellCorner(cell), width: TILE, height: TILE }));
+    paintSpotlight(g, spotlight(board, holes), 0.72, COLORS.ground);
+    this.marks.add(g);
   }
 
   private drawPackageBadge(cell: Vec): void {

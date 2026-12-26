@@ -5,16 +5,12 @@ import { HEIGHT, WIDTH } from './view';
 
 const LEFT = 54;
 const FULL = WIDTH - 2 * LEFT;
-const ROAD_Y = 366;
-const LEGEND: readonly { drawing: Drawing; label: string }[] = [
-  { drawing: 'you', label: 'You' },
-  { drawing: 'package', label: 'Package' },
-  { drawing: 'exit', label: 'Exit' },
-  { drawing: 'closed', label: 'Closed exit' },
-  { drawing: 'cop', label: 'Cop' },
-  { drawing: 'noEntry', label: "Cop's next step:\nnever go there" },
-  { drawing: 'camera', label: 'Camera' },
-  { drawing: 'watched', label: 'Stop here and\nyou are seen' },
+const ROAD_Y = 432;
+const ROAD_HEIGHT = 168;
+const ROUTE: readonly { drawing: Drawing; label: string; angle: number }[] = [
+  { drawing: 'you', label: 'You', angle: 90 },
+  { drawing: 'package', label: 'Package', angle: 0 },
+  { drawing: 'exit', label: 'Exit', angle: 90 },
 ];
 
 export function createTitle(scene: Phaser.Scene): Phaser.GameObjects.Container {
@@ -27,33 +23,26 @@ export function createTitle(scene: Phaser.Scene): Phaser.GameObjects.Container {
   };
   g.fillStyle(COLORS.ground).fillRect(0, 0, WIDTH, HEIGHT);
 
-  g.fillStyle(COLORS.sign).fillRoundedRect(LEFT, 48, FULL, 288, 28);
-  g.lineStyle(7, COLORS.paint).strokeRoundedRect(LEFT + 14, 62, FULL - 28, 260, 17);
-  text(LEFT + 54, 66, 'GETAWAY GRID', heavy(118, INK.white));
-  text(LEFT + 58, 212, 'Grab the package, then reach a green exit.', sign(32, INK.white));
-  text(LEFT + 58, 258, "Touch a cop or hit heat 5 and you're busted.", sign(32, INK.white));
-  parts.push(scene.add.image(WIDTH - LEFT - 150, 192, 'exit').setScale(2.1 / DENSITY).setAngle(90));
+  g.fillStyle(COLORS.sign).fillRoundedRect(LEFT, 110, FULL, 270, 28);
+  g.lineStyle(7, COLORS.paint).strokeRoundedRect(LEFT + 14, 124, FULL - 28, 242, 17);
+  text(WIDTH / 2, 218, 'GETAWAY GRID', heavy(134, INK.white)).setOrigin(0.5);
+  text(WIDTH / 2, 314, 'Grab the package and get out before the cops get you.', sign(36, INK.white)).setOrigin(0.5);
 
-  g.fillStyle(COLORS.ink).fillRoundedRect(LEFT, ROAD_Y, FULL, 246, 22);
-  g.fillStyle(COLORS.street).fillRoundedRect(LEFT + 12, ROAD_Y + 12, FULL - 24, 222, 12);
-  const step = (FULL - 24) / LEGEND.length;
-  LEGEND.forEach(({ drawing, label }, i) => {
-    const x = LEFT + 12 + step * (i + 0.5);
-    if (drawing === 'you') parts.push(scene.add.image(x, ROAD_Y + 86, 'youDisc').setScale(1.15 / DENSITY));
-    parts.push(scene.add.image(x, ROAD_Y + 86, drawing).setScale(1.15 / DENSITY));
-    if (drawing === 'cop') {
-      for (const light of ['lightRed', 'lightBlue'] as const) {
-        parts.push(scene.add.image(x, ROAD_Y + 86, light).setScale(1.15 / DENSITY));
-      }
-    }
-    text(x, ROAD_Y + 152, label, { ...sign(20, INK.white), align: 'center' }).setOrigin(0.5, 0);
+  const roadMiddle = ROAD_Y + ROAD_HEIGHT / 2;
+  g.fillStyle(COLORS.street).fillRect(0, ROAD_Y, WIDTH, ROAD_HEIGHT);
+  g.fillStyle(COLORS.ink).fillRect(0, ROAD_Y, WIDTH, 8).fillRect(0, ROAD_Y + ROAD_HEIGHT - 8, WIDTH, 8);
+  g.fillStyle(COLORS.paint, 0.5);
+  const stops = ROUTE.map((_, i) => WIDTH / 2 + (i - 1) * 420);
+  for (let x = 40; x < WIDTH; x += 70) {
+    if (stops.every((stop) => Math.abs(x - stop) > 90)) g.fillRect(x - 20, roadMiddle - 19, 40, 6);
+  }
+  ROUTE.forEach(({ drawing, label, angle }, i) => {
+    const x = stops[i]!;
+    parts.push(scene.add.image(x, roadMiddle - 16, drawing).setScale(1.15 / DENSITY).setAngle(angle));
+    text(x, ROAD_Y + ROAD_HEIGHT - 28, label, sign(22, INK.white)).setOrigin(0.5);
   });
 
-  text(LEFT, 652, 'Arrows, WASD or click to move. Space waits a turn.', sign(26));
-  text(LEFT, 706, '1   One smoke: hides you for 3 turns, counting this one.', sign(26));
-  text(LEFT, 746, '2   One decoy: lures the nearest cop to a cell you pick.', sign(26));
-
-  const start = { x: WIDTH - LEFT - 420, y: 650, width: 420, height: 138 };
+  const start = { x: WIDTH / 2 - 210, y: 652, width: 420, height: 138 };
   g.fillStyle(COLORS.ink).fillRoundedRect(start.x, start.y, start.width, start.height, 20);
   g.lineStyle(5, COLORS.ground).strokeRoundedRect(start.x + 9, start.y + 9, start.width - 18, start.height - 18, 13);
   const middle = start.x + start.width / 2;

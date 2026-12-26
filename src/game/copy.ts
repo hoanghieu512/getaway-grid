@@ -1,7 +1,7 @@
 import { HEAT_BY_CAMERA, HEAT_BY_PATROL, SCORE, scoreOf } from '../engine/engine';
 import { BACKUP_ID } from '../engine/patrols';
 import { shortestPath } from '../engine/path';
-import type { GameEvent, GameState, Vec } from '../engine/types';
+import type { BustCause, GameEvent, GameState, Vec } from '../engine/types';
 import { INK } from './theme';
 
 
@@ -20,6 +20,28 @@ const orList = (words: readonly string[]): string =>
 
 export const openExits = (state: GameState): string =>
   orList(state.exits.filter((e) => !e.blocked).map((e) => exitSide(state, e.pos)));
+
+export function lastSightings(state: GameState): string[] {
+  const end = state.events.at(-1);
+  if (end?.cause !== 'heat') return [];
+  return state.events
+    .filter((e) => e.turn === end.turn && (e.kind === 'camera_spotted' || e.kind === 'patrol_spotted'))
+    .map((e) => e.by ?? '');
+}
+
+const BUST_ADVICE: Record<BustCause, string> = {
+  ran_into: "Never drive onto a cop's cell.",
+  stepped_into: 'A red sign shows where a cop goes next. Stay off it.',
+  caught: 'The red sign was on your cell. Move off it in time.',
+  heat: 'Every turn you end on a yellow box adds heat.',
+};
+
+function bustCause(state: GameState): string {
+  const end = state.events.at(-1)!;
+  if (end.cause !== 'heat') return bustLine(end);
+  const names = lastSightings(state).map((id) => (state.cameras.some((c) => c.id === id) ? 'A camera' : copName(id)));
+  return `${names.join(' and ')} saw you: heat ${state.maxHeat} of ${state.maxHeat}.`;
+}
 
 function bustLine(e: GameEvent): string {
   const cop = copName(e.by ?? '');
@@ -110,8 +132,10 @@ export interface EndText {
 
 export function endText(state: GameState): EndText | null {
   if (state.status === 'playing') return null;
-  const last = scannerLines(state).at(-1)!.text;
-  if (state.status === 'busted') return { escaped: false, title: 'BUSTED', cause: last, score: `Turn ${state.turn}` };
+  if (state.status === 'busted') {
+    const advice = BUST_ADVICE[state.events.at(-1)!.cause ?? 'heat'];
+    return { escaped: false, title: 'BUSTED', cause: bustCause(state), score: advice };
+  }
   const sum = `${SCORE.base} - ${SCORE.perTurn * state.turn} for turns - ${SCORE.perHeat * state.heat} for heat`;
   const score = scoreOf(state);
   const floored = score > SCORE.base - SCORE.perTurn * state.turn - SCORE.perHeat * state.heat;

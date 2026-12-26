@@ -2,6 +2,7 @@ import { legalDecoyTargets, previewThreats, step } from '../engine/engine';
 import { add, DELTA, DIRS, eq, key } from '../engine/geometry';
 import type { GameState, Patrol, Vec } from '../engine/types';
 import { visionMap } from '../engine/vision';
+import { lastSightings } from './copy';
 import { toolReady, type Button, type Mode } from './input';
 
 export const WIDTH = 1440;
@@ -16,7 +17,7 @@ const MIDDLE_ROW = 4;
 const END_HEIGHT = 332;
 const END_MARGIN = 10;
 
-interface Rect {
+export interface Rect {
   x: number;
   y: number;
   width: number;
@@ -30,6 +31,8 @@ export const PANEL_BUTTONS: readonly ButtonRect<'smoke' | 'decoy' | 'wait'>[] = 
   { id: 'decoy', x: PANEL_X + 165, y: 456, width: 152, height: 140 },
   { id: 'wait', x: PANEL_X + 330, y: 456, width: 152, height: 140 },
 ];
+
+export const HEAT_AREA: Rect = { x: PANEL_X - 12, y: 246, width: PANEL_WIDTH + 24, height: 198 };
 
 export const cellCorner = (v: Vec): Vec => ({ x: BOARD_X + v.x * TILE, y: BOARD_Y + v.y * TILE });
 
@@ -91,6 +94,13 @@ export function isPackageCovered(state: GameState, mode: Mode, preview: ReturnTy
   if (decoy) covers.push(decoy);
   if (mode.kind === 'aim') covers.push(mode.cursor, ...legalDecoyTargets(state));
   return covers.some((cell) => eq(cell, state.loot));
+}
+
+export function bustCells(state: GameState): Vec[] {
+  if (state.status !== 'busted') return [];
+  const seenBy = lastSightings(state);
+  const spotters = [...state.patrols, ...state.cameras].filter((t) => seenBy.includes(t.id));
+  return [state.player, ...spotters.map((t) => t.pos)];
 }
 
 const SPREAD_PAIR: readonly Vec[] = [

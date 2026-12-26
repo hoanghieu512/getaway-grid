@@ -3,18 +3,22 @@ import { decoyResponder, legalDecoyTargets, step } from '../engine/engine';
 import { add, DELTA, DIRS, eq, manhattan } from '../engine/geometry';
 import { parseSeed } from '../engine/rng';
 import type { Action, Dir, GameState, Vec } from '../engine/types';
+import type { TipId } from './tutorial';
 
-export type Mode = { kind: 'title' } | { kind: 'play' } | { kind: 'aim'; cursor: Vec };
+export type Mode = { kind: 'title' } | { kind: 'play' } | { kind: 'aim'; cursor: Vec } | { kind: 'tip'; tip: TipId };
 
 export type Tool = 'smoke' | 'decoy';
 
-export type Button = Tool | 'wait' | 'retry' | 'new';
+export type Button = Tool | 'wait' | 'retry' | 'new' | 'skip';
 
 export type Command =
   | { kind: 'act'; action: Action }
   | { kind: 'retry' }
   | { kind: 'new' }
   | { kind: 'start' }
+  | { kind: 'next' }
+  | { kind: 'skip' }
+  | { kind: 'help' }
   | { kind: 'tool'; tool: Tool }
   | { kind: 'cursor'; dir: Dir }
   | { kind: 'confirm' }
@@ -26,6 +30,9 @@ export type Effect =
   | { kind: 'act'; action: Action }
   | { kind: 'retry' }
   | { kind: 'new' }
+  | { kind: 'next' }
+  | { kind: 'skip' }
+  | { kind: 'help' }
   | { kind: 'reject' };
 
 const KEY_TO_DIR: Record<string, Dir> = {
@@ -65,6 +72,11 @@ export function commandForKey(
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return null;
   if (mode === 'title') return MODIFIER_KEYS.has(e.key) ? null : { kind: 'start' };
 
+  if (mode === 'tip') {
+    if (MODIFIER_KEYS.has(e.key)) return null;
+    return { kind: e.key === 'Escape' ? 'skip' : 'next' };
+  }
+
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (k === 'r') return { kind: 'retry' };
   if (k === 'n') return { kind: 'new' };
@@ -76,6 +88,7 @@ export function commandForKey(
     return dir ? { kind: 'cursor', dir } : null;
   }
 
+  if (k === 'h') return { kind: 'help' };
   if (k === '1') return { kind: 'tool', tool: 'smoke' };
   if (k === '2') return { kind: 'tool', tool: 'decoy' };
   if (k === ' ') return { kind: 'act', action: { kind: 'wait' } };
@@ -91,6 +104,7 @@ export function actionForCell(state: GameState, cell: Vec): Action | null {
 
 export function commandForClick(mode: Mode, state: GameState, cell: Vec, button: Button | null): Command | null {
   if (mode.kind === 'title') return { kind: 'start' };
+  if (mode.kind === 'tip') return { kind: button === 'skip' ? 'skip' : 'next' };
   if (state.status !== 'playing') return button === 'retry' || button === 'new' ? { kind: button } : null;
   if (mode.kind === 'aim') {
     if (decoyResponder(state, cell) === null) return { kind: 'cancel' };
@@ -134,7 +148,11 @@ export function resolve(mode: Mode, state: GameState, command: Command): Effect 
     case 'act':
     case 'retry':
     case 'new':
+    case 'next':
+    case 'skip':
       return command;
+    case 'help':
+      return state.status === 'playing' ? command : null;
     case 'start':
     case 'cancel':
       return { kind: 'mode', mode: { kind: 'play' } };
@@ -155,6 +173,7 @@ export function resolve(mode: Mode, state: GameState, command: Command): Effect 
 }
 
 const FINISHED_KEY = 'getaway-grid:finished';
+const COACHED_KEY = 'getaway-grid:coached';
 
 export function randomSeed(random: () => number): number {
   return 1 + Math.floor(random() * 99999);
@@ -166,18 +185,23 @@ export function chooseSeed(search: string, finishedBefore: boolean, random: () =
 }
 
 // Storage is passed as a getter because a blocked browser throws on the property access itself.
-export function readFinished(storage: () => Pick<Storage, 'getItem'>): boolean {
+function readFlag(storage: () => Pick<Storage, 'getItem'>, name: string): boolean {
   try {
-    return storage().getItem(FINISHED_KEY) !== null;
+    return storage().getItem(name) !== null;
   } catch {
     return false;
   }
 }
 
-export function markFinished(storage: () => Pick<Storage, 'setItem'>): void {
+function markFlag(storage: () => Pick<Storage, 'setItem'>, name: string): void {
   try {
-    storage().setItem(FINISHED_KEY, '1');
+    storage().setItem(name, '1');
   } catch {
     // A player with blocked storage stays new.
   }
 }
+
+export const readFinished = (storage: () => Pick<Storage, 'getItem'>) => readFlag(storage, FINISHED_KEY);
+export const markFinished = (storage: () => Pick<Storage, 'setItem'>) => markFlag(storage, FINISHED_KEY);
+export const readCoached = (storage: () => Pick<Storage, 'getItem'>) => readFlag(storage, COACHED_KEY);
+export const markCoached = (storage: () => Pick<Storage, 'setItem'>) => markFlag(storage, COACHED_KEY);

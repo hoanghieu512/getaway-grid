@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createGame, scoreOf, step } from '../src/engine/engine';
 import type { EventKind, GameEvent, GameState } from '../src/engine/types';
 import { copName, copPlate, dispatchNote, endText, exitSide, openExits, scannerLines, signText } from '../src/game/copy';
-import { at, move, patrolOn, quiet, wait } from './helpers';
+import { bustCells } from '../src/game/view';
+import { at, cameraAt, move, patrolOn, quiet, wait } from './helpers';
 
 const withEvents = (events: GameEvent[]): GameState => ({ ...quiet(), events });
 const lastLine = (state: GameState) => scannerLines(state).at(-1)!.text;
@@ -128,7 +129,45 @@ describe('endText', () => {
       escaped: false,
       title: 'BUSTED',
       cause: 'You drove into Cop 7.',
-      score: 'Turn 1',
+      score: "Never drive onto a cop's cell.",
     });
+  });
+
+  it('advises on every kind of bust', () => {
+    const cop = patrolOn('Unit 7', [
+      [2, 4],
+      [1, 4],
+    ]);
+    expect(endText(step({ ...quiet(), patrols: [cop] }, move('E')))!.score).toMatch(/red sign shows/);
+    const near = patrolOn('Unit 7', [
+      [1, 4],
+      [0, 4],
+    ]);
+    expect(endText(step({ ...quiet(), patrols: [near] }, wait))!.score).toMatch(/was on your cell/);
+  });
+
+  it('names who raised the heat to the limit, and lights them up', () => {
+    const state = {
+      ...quiet(),
+      heat: 4,
+      player: at(3, 1),
+      cameras: [cameraAt(at(1, 1), ['E'])],
+      patrols: [
+        patrolOn(
+          'Unit 7',
+          [
+            [6, 1],
+            [5, 1],
+            [4, 1],
+          ],
+          0,
+          2,
+        ),
+      ],
+    };
+    const over = step(state, wait);
+    expect(endText(over)!.cause).toMatch(/^(A camera and Cop 7|Cop 7 and A camera) saw you: heat 5 of 5\.$/);
+    expect(endText(over)!.score).toMatch(/yellow box/);
+    expect(bustCells(over)).toEqual([at(3, 1), at(5, 1), at(1, 1)]);
   });
 });

@@ -19,6 +19,9 @@ Controls:
 - `1` drops smoke: the crew cannot be seen for 3 turns, but a patrol can still walk into it.
 - `2` aims a decoy: pick a highlighted cell, and the nearest patrol leaves its route to check it.
 - `R` retries the seed, `N` starts a new one.
+- `H` replays the tips.
+
+Your first run comes with six short tips. Each one lights up the part of the screen it talks about, at the moment you need it. `Esc` or the button skips them. After a bust, the board lights up the cell and whoever caught or saw you.
 
 The board speaks in road signs. A yellow box junction is watched after your next move. A no-entry sign marks a cell where a patrol stands or is about to stand: driving there ends the run. A green sign is an open exit, a red and white barrier a closed one. The yellow arrow on a camera shows where it looks after your next move, the white one where it turns after that. Every sighting raises the heat; at heat 2, 3 and 4 the police director answers with a roadblock, a sweep or backup, and at 5 you are busted.
 
@@ -34,7 +37,7 @@ npm run build     # static build in dist/
 ## Layout
 
 - `src/engine/`: pure TypeScript rules (no Phaser): seeded setup, turn resolution, vision, police director, BFS solver, block generator. The generator drafts blocks until the solver proves one can be left at heat 0, but not by simply taking the shortest way.
-- `src/game/`: Phaser scene that renders state and sends actions. `art.ts` holds every drawing as SVG, `copy.ts` every sentence about a run.
+- `src/game/`: Phaser scene that renders state and sends actions. `art.ts` holds every drawing as SVG, `copy.ts` every sentence about a run, `tutorial.ts` when each tip appears and what it lights up.
 - `tests/`: Vitest tests.
 - `scripts/`: bots and the balance report.
 - `docs/superpowers/`: design and plans.
