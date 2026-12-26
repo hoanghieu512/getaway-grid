@@ -111,7 +111,7 @@ describe('what tips show', () => {
     const state = { ...createGame(1), maxHeat: 7, dispatchThresholds: [3] };
     expect(tipText(state, 'heat')).toEqual({
       title: 'Heat 7 ends the run',
-      body: 'Each sighting adds heat, and it never goes down.\n\nAt 3 police close an exit, search or call backup. With the package, they close the exit nearest you if another stays open.',
+      body: 'Each sighting adds heat, and heat follows you to the next block.\n\nAt 3 police close an exit, search or call backup. With the package, they close the exit nearest you if another stays open.',
     });
   });
 

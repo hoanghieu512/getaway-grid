@@ -1,5 +1,6 @@
 import { legalDecoyTargets, previewThreats, step } from '../engine/engine';
 import { add, DELTA, DIRS, eq, key } from '../engine/geometry';
+import { PICKS, type StopPick } from '../engine/run';
 import type { GameState, Patrol, Vec } from '../engine/types';
 import { visionMap } from '../engine/vision';
 import { lastSightings, type CrewDanger } from './copy';
@@ -73,6 +74,23 @@ export function endButtons(crew: Vec): ButtonRect<'retry' | 'new'>[] {
     { id: 'retry', x: middle - 232, ...size },
     { id: 'new', x: middle + 12, ...size },
   ];
+}
+
+export function pickButtons(crew: Vec): (ButtonRect<`pick-${StopPick}`> & { pick: StopPick })[] {
+  const panel = endPanel(crew);
+  return PICKS.map((pick, i) => ({
+    id: `pick-${pick}`,
+    pick,
+    x: panel.x + 27 + i * 244,
+    y: panel.y + 170,
+    width: 230,
+    height: 136,
+  }));
+}
+
+export function stopButtonAt(at: Vec, state: GameState): Button | null {
+  const shown: readonly ButtonRect[] = [...pickButtons(state.player), ...LINK_BUTTONS];
+  return shown.find((b) => contains(b, at))?.id ?? null;
 }
 
 export function buttonAt(at: Vec, state: GameState): Button | null {

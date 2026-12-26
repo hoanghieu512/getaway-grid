@@ -1,8 +1,9 @@
 import type * as Phaser from 'phaser';
 import { decoyResponder } from '../engine/engine';
+import type { Run } from '../engine/run';
 import type { GameState } from '../engine/types';
 import type { Drawing } from './art';
-import { dispatchNote, scannerLines, signText } from './copy';
+import { dispatchNote, placeText, scannerLines, signText } from './copy';
 import type { Button, Mode } from './input';
 import { COLORS, DENSITY, heavy, INK, scanner, sign } from './theme';
 import { crewDanger, heatPips, LINK_BUTTONS, PANEL_BUTTONS, panelButtons, PANEL_WIDTH, PANEL_X, previewFor } from './view';
@@ -58,17 +59,17 @@ export class Panel {
     this.seed = text(RIGHT, 836, sign(19)).setOrigin(1, 0);
   }
 
-  render(s: GameState, mode: Mode, hover: Button | null): void {
+  render(s: GameState, run: Run, mode: Mode, hover: Button | null): void {
     const g = this.g;
     g.clear();
     this.drawSign(s, mode);
     this.drawHeat(s);
-    this.turn.setText(`Turn ${s.turn}`);
+    this.turn.setText(`${placeText(run)}, turn ${s.turn}`);
     for (const b of LINK_BUTTONS) {
       if (hover === b.id) g.fillStyle(COLORS.paint).fillRoundedRect(b.x, b.y, b.width, b.height, 10);
       g.lineStyle(3, COLORS.ink).strokeRoundedRect(b.x, b.y, b.width, b.height, 10);
     }
-    this.seed.setText(`Seed ${s.seed}`);
+    this.seed.setText(`Seed ${run.seed}`);
     this.note.setText(dispatchNote(s));
 
     panelButtons(s, mode).forEach((b, i) => {

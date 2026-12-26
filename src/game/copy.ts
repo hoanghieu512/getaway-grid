@@ -1,6 +1,7 @@
 import { HEAT_BY_CAMERA, HEAT_BY_PATROL, SCORE, scoreOf } from '../engine/engine';
 import { BACKUP_ID } from '../engine/patrols';
 import { shortestPath } from '../engine/path';
+import { blockNumber, blockResults, BLOCKS_PER_RUN, runScore, runStatus, type StopPick, type Run } from '../engine/run';
 import type { BustCause, GameEvent, GameState, Vec } from '../engine/types';
 import { INK } from './theme';
 
@@ -146,8 +147,8 @@ export function blockedText(state: GameState, target: Vec): string {
 
 export function askText(ask: 'retry' | 'new'): { title: string; body: string; confirm: string } {
   return ask === 'retry'
-    ? { title: 'Start this block over?', body: 'Press R or Enter to retry. Any other key keeps driving.', confirm: 'Retry' }
-    : { title: 'Leave for a new block?', body: 'Press N or Enter to leave. Any other key keeps driving.', confirm: 'New run' };
+    ? { title: 'Start the run over?', body: 'Press R or Enter to retry. Any other key keeps driving.', confirm: 'Retry' }
+    : { title: 'Leave for a new run?', body: 'Press N or Enter to leave. Any other key keeps driving.', confirm: 'New run' };
 }
 
 export interface EndText {
@@ -163,13 +164,70 @@ export function endText(state: GameState): EndText | null {
     const advice = BUST_ADVICE[state.events.at(-1)!.cause ?? 'heat'];
     return { escaped: false, title: 'BUSTED', cause: bustCause(state), score: advice };
   }
-  const sum = `${SCORE.base} - ${SCORE.perTurn * state.turn} for turns - ${SCORE.perHeat * state.heat} for heat`;
+  const gained = state.heat - state.heatAtStart;
+  const sum = `${SCORE.base} - ${SCORE.perTurn * state.turn} for turns - ${SCORE.perHeat * gained} for heat`;
   const score = scoreOf(state);
-  const floored = score > SCORE.base - SCORE.perTurn * state.turn - SCORE.perHeat * state.heat;
+  const floored = score > SCORE.base - SCORE.perTurn * state.turn - SCORE.perHeat * gained;
   return {
     escaped: true,
-    title: state.heat === 0 ? 'CLEAN GETAWAY' : 'GOT AWAY',
+    title: gained === 0 ? 'CLEAN GETAWAY' : 'GOT AWAY',
     cause: `Score ${score}`,
     score: floored ? `${SCORE.floor} is the lowest score` : sum,
+  };
+}
+
+export const placeText = (run: Run): string => `Block ${blockNumber(run)} of ${BLOCKS_PER_RUN}`;
+
+export interface StopText {
+  title: string;
+  score: string;
+  prompt: string;
+  picks: Record<StopPick, { label: string; change: string }>;
+}
+
+export function stopText(run: Run): StopText {
+  const { game } = run;
+  const block = endText(game)!;
+  return {
+    title: `BLOCK ${blockNumber(run)} CLEARED`,
+    score: `${block.cause}: ${block.score}`,
+    prompt: `Pick one for block ${blockNumber(run) + 1}`,
+    picks: {
+      cool: { label: 'Lay low', change: game.heat > 0 ? `Heat ${game.heat} to ${game.heat - 1}` : 'No heat to lose' },
+      smoke: { label: 'One more smoke', change: `x${game.smokeCharges} to x${game.smokeCharges + 1}` },
+      decoy: { label: 'One more decoy', change: `x${game.decoyCharges} to x${game.decoyCharges + 1}` },
+    },
+  };
+}
+
+export interface RunEndText {
+  escaped: boolean;
+  title: string;
+  cause: string;
+  detail: string;
+  scores: { label: string; score: string }[];
+}
+
+export function runEndText(run: Run): RunEndText | null {
+  const status = runStatus(run);
+  if (status !== 'won' && status !== 'lost') return null;
+  const results = blockResults(run);
+  const scores = Array.from({ length: BLOCKS_PER_RUN }, (_, i) => ({
+    label: `Block ${i + 1}`,
+    score: String(results[i]?.score ?? '-'),
+  }));
+  scores.push({ label: 'Total', score: String(runScore(run)) });
+  if (status === 'lost') {
+    const { title, cause, score } = endText(run.game)!;
+    return { escaped: false, title, cause, detail: score, scores };
+  }
+  const turns = results.reduce((sum, b) => sum + b.turns, 0);
+  const heat = results.reduce((sum, b) => sum + b.heatGained, 0);
+  return {
+    escaped: true,
+    title: heat === 0 ? 'CLEAN GETAWAY' : 'YOU GOT AWAY',
+    cause: `All ${BLOCKS_PER_RUN} blocks cleared`,
+    detail: `${turns} turns, ${heat} heat picked up`,
+    scores,
   };
 }

@@ -1,7 +1,7 @@
 import * as Phaser from 'phaser';
 import { step } from '../engine/engine';
 import { add, DELTA } from '../engine/geometry';
-import { startRun } from '../engine/generator';
+import { beginRun, isUnderway, pickNext, runStatus, type StopPick, type Run } from '../engine/run';
 import type { Action, GameState, Vec } from '../engine/types';
 import type { Drawing } from './art';
 import { AskOverlay } from './ask';
@@ -26,15 +26,16 @@ import {
 import { Panel } from './panel';
 import { COLORS, DENSITY } from './theme';
 import { TipOverlay } from './tips';
+import { StopOverlay } from './stop';
 import { createTitle } from './title';
 import { COACH_DONE, dueTip, FULL_TOUR, isCoachDone, lessonState, markSeen, NEW_COACH, tipButtonAt, type Coach } from './tutorial';
-import { askButtonAt, buttonAt, cellAt, heatGain, HEIGHT, WIDTH } from './view';
+import { askButtonAt, buttonAt, cellAt, heatGain, HEIGHT, stopButtonAt, WIDTH } from './view';
 
 const storage = () => window.localStorage;
 const TIP_GUARD_MS = 350;
 
 export class GameScene extends Phaser.Scene {
-  private state!: GameState;
+  private heist!: Run;
   private mode: Mode = { kind: 'title' };
   private hover: Button | null = null;
   private board!: Board;
@@ -42,6 +43,7 @@ export class GameScene extends Phaser.Scene {
   private end!: EndOverlay;
   private tips!: TipOverlay;
   private ask!: AskOverlay;
+  private stop!: StopOverlay;
   private lesson!: GameState;
   private lessonSource: GameState | null = null;
   private coach: Coach = NEW_COACH;
@@ -62,6 +64,7 @@ export class GameScene extends Phaser.Scene {
     this.board = new Board(this, this.calm);
     this.end = new EndOverlay(this, this.calm);
     this.tips = new TipOverlay(this, this.calm);
+    this.stop = new StopOverlay(this, this.calm);
     this.ask = new AskOverlay(this);
     this.title = createTitle(this);
 
@@ -78,20 +81,34 @@ export class GameScene extends Phaser.Scene {
     this.newRun(chooseSeed(window.location.search, knowsTheGame, Math.random), { kind: 'title' });
   }
 
+  private get state(): GameState {
+    return this.heist.game;
+  }
+
   private newRun(seed: number, mode: Mode = { kind: 'play' }): void {
-    this.cameras.main.resetFX();
-    this.state = startRun(seed);
-    this.board.reset(this.state);
-    this.enter(mode);
+    this.openBlock(beginRun(seed), mode);
     const url = new URL(window.location.href);
     url.searchParams.set('seed', String(seed));
     window.history.replaceState(null, '', url);
+  }
+
+  private openBlock(run: Run, mode: Mode): void {
+    this.cameras.main.resetFX();
+    this.heist = run;
+    this.board.reset(this.state);
+    this.enter(mode);
     this.render();
+  }
+
+  private pick(pick: StopPick): void {
+    const next = pickNext(this.heist, pick);
+    if (next === this.heist) this.bump();
+    else this.openBlock(next, { kind: 'play' });
   }
 
   private onKey(e: KeyboardEvent): void {
     const command = commandForKey(e, this.mode.kind);
-    if (command) this.run(command);
+    if (command) this.perform(command);
   }
 
   private onPointerDown(p: Phaser.Input.Pointer): void {
@@ -99,7 +116,7 @@ export class GameScene extends Phaser.Scene {
     if (!p.wasTouch && !(p.button === 0 && p.primaryDown)) return;
     const at = this.worldPoint(p);
     const command = commandForClick(this.mode, this.state, cellAt(at), this.buttonUnder(at));
-    if (command) this.run(command);
+    if (command) this.perform(command);
   }
 
   private onPointerMove(p: Phaser.Input.Pointer): void {
@@ -114,12 +131,14 @@ export class GameScene extends Phaser.Scene {
 
   private buttonUnder(at: Vec): Button | null {
     if (this.mode.kind === 'tip') return tipButtonAt(at, this.mode.tip);
+    if (this.mode.kind === 'stop') return stopButtonAt(at, this.state);
     return this.mode.kind === 'ask' ? askButtonAt(at) : buttonAt(at, this.state);
   }
 
   private enter(mode: Mode): void {
     const tip = mode.kind === 'play' ? dueTip(this.state, this.coach) : null;
-    this.mode = tip ? { kind: 'tip', tip } : mode;
+    const resting: Mode = mode.kind === 'play' && runStatus(this.heist) === 'between' ? { kind: 'stop' } : mode;
+    this.mode = tip ? { kind: 'tip', tip } : resting;
     if (tip) {
       this.tipSince = this.time.now;
       if (this.lessonSource !== this.state) this.lesson = lessonState(this.state);
@@ -147,14 +166,16 @@ export class GameScene extends Phaser.Scene {
     return this.cameras.main.getWorldPoint(p.x, p.y);
   }
 
-  private run(command: Command): void {
-    const effect = resolve(this.mode, this.state, command);
+  private perform(command: Command): void {
+    const effect = resolve(this.mode, this.state, command, isUnderway(this.heist));
     if (!effect) return;
     switch (effect.kind) {
       case 'retry':
-        return this.newRun(this.state.seed);
+        return this.newRun(this.heist.seed);
       case 'new':
         return this.newRun(randomSeed(Math.random));
+      case 'pick':
+        return this.pick(effect.pick);
       case 'reject':
         return this.bump();
       case 'next':
@@ -191,7 +212,7 @@ export class GameScene extends Phaser.Scene {
       if (before.status === 'playing') this.refuse(action);
       return;
     }
-    this.state = after;
+    this.heist = { ...this.heist, game: after };
     this.enter({ kind: 'play' });
     const fresh = after.events.slice(before.events.length);
     if (!this.calm && fresh.some((e) => e.kind === 'camera_spotted' || e.kind === 'patrol_spotted' || e.kind === 'busted')) {
@@ -212,8 +233,9 @@ export class GameScene extends Phaser.Scene {
     const tip = this.mode.kind === 'tip' ? this.mode.tip : null;
     const shown = tip ? this.lesson : this.state;
     this.board.render(shown, this.mode);
-    this.panel.render(shown, this.mode, this.hover);
-    this.end.render(shown, this.hover);
+    this.panel.render(shown, this.heist, this.mode, this.hover);
+    this.end.render(this.heist, !tip, this.hover);
+    this.stop.render(this.heist, !tip && runStatus(this.heist) === 'between', this.hover);
     this.tips.render(shown, tip, this.coach, this.hover);
     this.ask.render(this.mode, this.hover);
     this.title.setVisible(this.mode.kind === 'title');

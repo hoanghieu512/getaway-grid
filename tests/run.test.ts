@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import { step } from '../src/engine/engine';
+import { TRAINING_SEED } from '../src/engine/generator';
+import {
+  beginRun,
+  blockNumber,
+  blockResults,
+  blockSeeds,
+  canPick,
+  carryInto,
+  isUnderway,
+  pickNext,
+  runScore,
+  runStatus,
+  type Run,
+} from '../src/engine/run';
+import { MAX_SEED } from '../src/engine/rng';
+import { solveClean } from '../src/engine/solver';
+import type { GameState } from '../src/engine/types';
+import { placeText, runEndText, stopText } from '../src/game/copy';
+import { cameraAt, at, wait } from './helpers';
+
+const clear = (run: Run, changes: Partial<GameState> = {}): Run => ({
+  ...run,
+  game: { ...run.game, status: 'escaped', hasLoot: true, turn: 20, ...changes },
+});
+const bust = (run: Run): Run => ({
+  ...run,
+  game: {
+    ...run.game,
+    status: 'busted',
+    turn: 5,
+    events: [...run.game.events, { turn: 5, kind: 'busted', text: '', by: 'Unit 7', cause: 'ran_into' }],
+  },
+});
+
+describe('blocks of a run', () => {
+  it('fixes three different blocks per seed, the first one being the seed itself', () => {
+    for (const seed of [1, 53, TRAINING_SEED, 99999, MAX_SEED]) {
+      const seeds = blockSeeds(seed);
+      expect(seeds).toEqual(blockSeeds(seed));
+      expect(seeds[0]).toBe(seed);
+      expect(new Set(seeds).size).toBe(3);
+    }
+    expect(beginRun(TRAINING_SEED).game.block).toBe('Harbor Block');
+  });
+
+  it.each([1, 53, TRAINING_SEED, MAX_SEED])('can be won from seed %i at heat 4 without tools', (seed) => {
+    let run = beginRun(seed);
+    for (let block = 1; block <= 3; block++) {
+      const plan = solveClean(run.game);
+      expect(plan).not.toBeNull();
+      let game = carryInto(run.game, 4, 0, 0);
+      for (const action of plan!) game = step(game, action);
+      expect([game.status, game.heat]).toEqual(['escaped', 4]);
+      if (block < 3) run = pickNext(clear(run), 'smoke');
+    }
+    expect(blockNumber(run)).toBe(3);
+  });
+});
+
+describe('between blocks', () => {
+  const cleared = clear(beginRun(1), { heat: 3, smokeCharges: 0, decoyCharges: 1 });
+
+  it('takes one heat off or adds one tool, and carries the rest', () => {
+    const carried = (['cool', 'smoke', 'decoy'] as const).map((pick) => {
+      const { game } = pickNext(cleared, pick);
+      return [game.heat, game.smokeCharges, game.decoyCharges, game.status, game.turn, game.hasLoot];
+    });
+    expect(carried).toEqual([
+      [2, 0, 1, 'playing', 0, false],
+      [3, 1, 1, 'playing', 0, false],
+      [3, 0, 2, 'playing', 0, false],
+    ]);
+  });
+
+  it('refuses to lay low at heat 0, and any pick outside the stop', () => {
+    const cold = clear(beginRun(1));
+    expect(canPick(cold, 'cool')).toBe(false);
+    expect(pickNext(cold, 'cool')).toBe(cold);
+    for (const run of [beginRun(1), bust(beginRun(1))]) expect(pickNext(run, 'smoke')).toBe(run);
+  });
+
+  it('counts the thresholds behind the crew as answered and fires the ones ahead', () => {
+    const { game } = pickNext(cleared, 'smoke');
+    expect([game.heat, game.dispatchLevel]).toEqual([3, 2]);
+    const calm = step({ ...game, patrols: [], cameras: [] }, wait);
+    expect(calm.decisions).toEqual([]);
+    const lit: GameState = { ...game, patrols: [], player: at(1, 1), cameras: [cameraAt(at(0, 1), ['E'])] };
+    const open = { ...lit, tiles: lit.tiles.map((row) => row.map(() => 'street' as const)) };
+    const seen = step(open, wait);
+    expect(seen.heat).toBe(4);
+    expect(seen.decisions).toHaveLength(1);
+  });
+});
+
+describe('score of a run', () => {
+  it('charges each block for its own turns and heat only', () => {
+    let run = clear(beginRun(1), { heat: 3 });
+    expect(blockResults(run)).toEqual([{ turns: 20, heatGained: 3, score: 500 }]);
+    run = pickNext(run, 'cool');
+    expect(runScore(run)).toBe(500);
+    run = pickNext(clear(run, { turn: 10 }), 'decoy');
+    expect(runScore(run)).toBe(1400);
+    expect(runStatus(run)).toBe('playing');
+    const won = clear(run, { heat: 4 });
+    expect([runStatus(won), runScore(won)]).toEqual(['won', 1400 + 600]);
+    expect(runEndText(won)).toMatchObject({
+      escaped: true,
+      detail: '50 turns, 5 heat picked up',
+      scores: [{ score: '500' }, { score: '900' }, { score: '600' }, { label: 'Total', score: '2000' }],
+    });
+    const lost = bust(run);
+    expect([runStatus(lost), runScore(lost)]).toEqual(['lost', 1400]);
+    expect(runEndText(lost)).toMatchObject({
+      title: 'BUSTED',
+      cause: 'You drove into Cop 7.',
+      scores: [{ score: '500' }, { score: '900' }, { score: '-' }, { score: '1400' }],
+    });
+  });
+
+  it('keeps the end card for the end of the run', () => {
+    expect(runEndText(beginRun(1))).toBeNull();
+    expect(runEndText(clear(beginRun(1)))).toBeNull();
+  });
+});
+
+describe('run in progress', () => {
+  it('starts with the first turn and lasts through the stops', () => {
+    const start = beginRun(1);
+    expect(isUnderway(start)).toBe(false);
+    expect(isUnderway({ ...start, game: step(start.game, wait) })).toBe(true);
+    expect(isUnderway(clear(start))).toBe(true);
+    expect(isUnderway(pickNext(clear(start), 'smoke'))).toBe(true);
+    expect(isUnderway(bust(start))).toBe(false);
+  });
+
+  it('says where the run is and what each pick changes', () => {
+    const stop = clear(beginRun(1), { heat: 2, smokeCharges: 0 });
+    expect(placeText(stop)).toBe('Block 1 of 3');
+    expect(stopText(stop)).toMatchObject({
+      title: 'BLOCK 1 CLEARED',
+      score: 'Score 600: 1000 - 200 for turns - 200 for heat',
+      prompt: 'Pick one for block 2',
+      picks: { cool: { change: 'Heat 2 to 1' }, smoke: { change: 'x0 to x1' }, decoy: { change: 'x1 to x2' } },
+    });
+  });
+});

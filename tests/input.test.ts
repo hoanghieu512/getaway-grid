@@ -16,6 +16,7 @@ import {
   toolReady,
   type Mode,
 } from '../src/game/input';
+import { pickButtons, stopButtonAt } from '../src/game/view';
 import { at } from './helpers';
 
 type Modifiers = { repeat?: boolean; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean };
@@ -116,6 +117,27 @@ describe('resolve', () => {
     expect(press('Enter', {}, 'ask')).toEqual({ kind: 'confirm' });
     for (const key of ['ArrowUp', ' ', 'Escape', '1', 'h']) expect(press(key, {}, 'ask'), key).toEqual({ kind: 'cancel' });
     expect(press('Shift', {}, 'ask')).toBeNull();
+  });
+
+  it('picks between blocks with 1 to 3 or a click, and asks before it drops the run there', () => {
+    const stop: Mode = { kind: 'stop' };
+    const cleared = { ...state, status: 'escaped' as const };
+    expect(['1', '2', '3', '4', ' ', 'ArrowUp', 'Enter'].map((key) => press(key, {}, 'stop'))).toEqual([
+      { kind: 'pick', pick: 'cool' },
+      { kind: 'pick', pick: 'smoke' },
+      { kind: 'pick', pick: 'decoy' },
+      null,
+      null,
+      null,
+      null,
+    ]);
+    for (const { id, pick, x, y } of pickButtons(state.player)) {
+      expect(stopButtonAt(at(x + 1, y + 1), cleared)).toBe(id);
+      expect(commandForClick(stop, cleared, at(1, 4), id)).toEqual({ kind: 'pick', pick });
+    }
+    expect(commandForClick(stop, cleared, at(1, 4), null)).toBeNull();
+    expect(resolve(stop, cleared, { kind: 'retry' }, true)).toEqual({ kind: 'mode', mode: { kind: 'ask', ask: 'retry' } });
+    expect(resolve(play, state, { kind: 'new' }, true)).toEqual({ kind: 'mode', mode: { kind: 'ask', ask: 'new' } });
   });
 
   it('uses smoke as a turn', () => {

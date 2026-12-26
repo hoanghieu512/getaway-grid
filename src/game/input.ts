@@ -2,6 +2,7 @@ import { TRAINING_SEED } from '../engine/generator';
 import { decoyResponder, legalDecoyTargets, step } from '../engine/engine';
 import { add, DELTA, DIRS, eq, manhattan } from '../engine/geometry';
 import { parseSeed } from '../engine/rng';
+import { PICKS, type StopPick } from '../engine/run';
 import type { Action, Dir, GameState, Vec } from '../engine/types';
 import type { TipId } from './tutorial';
 
@@ -10,11 +11,12 @@ export type Mode =
   | { kind: 'play' }
   | { kind: 'aim'; cursor: Vec }
   | { kind: 'tip'; tip: TipId }
-  | { kind: 'ask'; ask: 'retry' | 'new' };
+  | { kind: 'ask'; ask: 'retry' | 'new' }
+  | { kind: 'stop' };
 
 export type Tool = 'smoke' | 'decoy';
 
-export type Button = Tool | 'wait' | 'retry' | 'new' | 'help' | 'skip' | 'next' | 'confirm' | 'cancel';
+export type Button = Tool | 'wait' | 'retry' | 'new' | 'help' | 'skip' | 'next' | 'confirm' | 'cancel' | `pick-${StopPick}`;
 
 export type Command =
   | { kind: 'act'; action: Action }
@@ -25,6 +27,7 @@ export type Command =
   | { kind: 'skip' }
   | { kind: 'help' }
   | { kind: 'tool'; tool: Tool }
+  | { kind: 'pick'; pick: StopPick }
   | { kind: 'cursor'; dir: Dir }
   | { kind: 'confirm' }
   | { kind: 'cancel' };
@@ -38,6 +41,7 @@ export type Effect =
   | { kind: 'next' }
   | { kind: 'skip' }
   | { kind: 'help' }
+  | { kind: 'pick'; pick: StopPick }
   | { kind: 'reject' };
 
 const KEY_TO_DIR: Record<string, Dir> = {
@@ -98,6 +102,10 @@ export function commandForKey(
   }
 
   if (k === 'h') return { kind: 'help' };
+  if (mode === 'stop') {
+    const pick = PICKS[Number(k) - 1];
+    return pick ? { kind: 'pick', pick } : null;
+  }
   if (k === '1') return { kind: 'tool', tool: 'smoke' };
   if (k === '2') return { kind: 'tool', tool: 'decoy' };
   if (k === ' ') return { kind: 'act', action: { kind: 'wait' } };
@@ -116,6 +124,10 @@ export function commandForClick(mode: Mode, state: GameState, cell: Vec, button:
   if (mode.kind === 'tip') return { kind: button === 'skip' ? 'skip' : 'next' };
   if (mode.kind === 'ask') return { kind: button === 'confirm' ? 'confirm' : 'cancel' };
   if (button === 'retry' || button === 'new' || button === 'help') return { kind: button };
+  if (mode.kind === 'stop') {
+    const pick = PICKS.find((p) => button === `pick-${p}`);
+    return pick ? { kind: 'pick', pick } : null;
+  }
   if (mode.kind === 'aim') {
     if (decoyResponder(state, cell) === null) return { kind: 'cancel' };
     return { kind: 'act', action: { kind: 'decoy', target: cell } };
@@ -154,17 +166,23 @@ export function hoverMode(mode: Mode, state: GameState, cell: Vec): Mode {
   return { kind: 'aim', cursor: cell };
 }
 
-export function resolve(mode: Mode, state: GameState, command: Command): Effect | null {
+export function resolve(
+  mode: Mode,
+  state: GameState,
+  command: Command,
+  underway = state.status === 'playing' && state.turn > 0,
+): Effect | null {
   switch (command.kind) {
     case 'act':
     case 'next':
     case 'skip':
     case 'help':
+    case 'pick':
       return command;
     case 'retry':
     case 'new': {
       const confirmed = mode.kind === 'ask' && mode.ask === command.kind;
-      if (confirmed || state.status !== 'playing' || state.turn === 0) return command;
+      if (confirmed || !underway) return command;
       return { kind: 'mode', mode: { kind: 'ask', ask: command.kind } };
     }
     case 'start':

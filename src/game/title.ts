@@ -26,7 +26,7 @@ export function createTitle(scene: Phaser.Scene): Phaser.GameObjects.Container {
   g.fillStyle(COLORS.sign).fillRoundedRect(LEFT, 110, FULL, 270, 28);
   g.lineStyle(7, COLORS.paint).strokeRoundedRect(LEFT + 14, 124, FULL - 28, 242, 17);
   text(WIDTH / 2, 218, 'GETAWAY GRID', heavy(134, INK.white)).setOrigin(0.5);
-  text(WIDTH / 2, 314, 'Grab the package and get out before the cops get you.', sign(36, INK.white)).setOrigin(0.5);
+  text(WIDTH / 2, 314, 'Three blocks. Grab each package and get out before the cops get you.', sign(36, INK.white)).setOrigin(0.5);
 
   const roadMiddle = ROAD_Y + ROAD_HEIGHT / 2;
   g.fillStyle(COLORS.street).fillRect(0, ROAD_Y, WIDTH, ROAD_HEIGHT);

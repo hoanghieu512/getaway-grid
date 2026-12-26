@@ -77,6 +77,7 @@ export function drawGame(seed: number, level: LevelDef): GameState | null {
     hasLoot: false,
     exits,
     heat: 0,
+    heatAtStart: 0,
     maxHeat: level.maxHeat,
     dispatchThresholds: [...level.dispatchThresholds],
     lastSeen: null,
@@ -302,5 +303,5 @@ export function step(state: GameState, action: Action): GameState {
 
 export function scoreOf(state: GameState): number {
   if (state.status !== 'escaped') return 0;
-  return Math.max(SCORE.floor, SCORE.base - SCORE.perTurn * state.turn - SCORE.perHeat * state.heat);
+  return Math.max(SCORE.floor, SCORE.base - SCORE.perTurn * state.turn - SCORE.perHeat * (state.heat - state.heatAtStart));
 }

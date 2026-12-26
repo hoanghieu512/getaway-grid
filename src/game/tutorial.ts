@@ -79,18 +79,18 @@ export function tipText(state: GameState, id: TipId): { title: string; body: str
       const answers = `${dispatchNote({ ...state, hasLoot: false })} With the package, they close the exit nearest you if another stays open.`;
       return {
         title: `Heat ${state.maxHeat} ends the run`,
-        body: `Each sighting adds heat, and it never goes down.\n\n${answers}`,
+        body: `Each sighting adds heat, and heat follows you to the next block.\n\n${answers}`,
       };
     }
     case 'tools':
       return {
         title: 'In trouble?',
-        body: 'Smoke hides the cells around you for 3 turns, counting this one. It stays where you drop it.\n\nDecoy lures the cop nearest the cell you pick. It can still see you.\n\nEach uses your turn. You have one of each.',
+        body: 'Smoke hides the cells around you for 3 turns, counting this one. It stays where you drop it.\n\nDecoy lures the cop nearest the cell you pick. It can still see you.\n\nEach uses your turn. What you save goes with you to the next block.',
       };
     case 'exits':
       return {
         title: 'Get out',
-        body: 'With the package, reach any green exit to win.\n\nFewer turns and lower heat give more points.',
+        body: 'With the package, reach any green exit to clear the block. Three blocks make a run.\n\nFewer turns and lower heat give more points.',
       };
   }
 }
@@ -116,7 +116,7 @@ export function tipHoles(state: GameState, id: TipId): Rect[] {
   }
 }
 
-const CARD_HEIGHT: Record<TipId, number> = { goal: 380, cops: 380, watched: 440, heat: 440, tools: 490, exits: 380 };
+const CARD_HEIGHT: Record<TipId, number> = { goal: 380, cops: 380, watched: 440, heat: 440, tools: 490, exits: 440 };
 
 export function tipCard(id: TipId): Rect {
   const onBoard = id === 'heat' || id === 'tools';

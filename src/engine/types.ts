@@ -96,6 +96,7 @@ export interface GameState {
   patrols: readonly Patrol[];
   cameras: readonly Camera[];
   heat: number;
+  heatAtStart: number;
   maxHeat: number;
   /** Heat levels at which the police director responds, copied from the level. */
   dispatchThresholds: readonly number[];
