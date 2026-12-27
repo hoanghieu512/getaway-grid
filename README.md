@@ -10,7 +10,7 @@ Entry for the Starfield Labs Ultimate AI Game Hackathon (built from 2026-12-22).
 
 ## How to play
 
-A run is three blocks. In each one, drive to the package, then leave through any green exit. Cops and cameras move every turn. Heat and unused tools follow you from one block to the next, and between blocks you pick one: lay low (heat -1), +1 smoke or +1 decoy. A bust ends the run.
+A run is three blocks. In each one, drive to the package, then leave through any green exit. Cops and cameras move every turn. Heat and unused tools follow you from one block to the next, and between blocks you pick one: +1 smoke, +1 decoy or lay low (heat -1). A bust ends the run.
 
 Your first run starts on Harbor Block, the training block. After that every seed builds its own three blocks: streets, exits, cops, cameras and package. Add `?seed=123` to the address to replay one.
 
@@ -30,7 +30,7 @@ Controls:
 - `2` aims a decoy: pick a highlighted cell, press `2` again or Enter, and the cop nearest that cell leaves its route to check it. That cop can still see you. It costs a turn.
 - With smoke or a decoy in hand, `Esc` puts it back and Space does nothing.
 - `1`, `2` and `3` pick between blocks.
-- `R` restarts the run from its first block, `N` starts a new one. Both ask first in the middle of a run.
+- `R` restarts the run from its first block, `N` starts a new one. Both ask first in the middle of a run. Once a run is over, Enter restarts it too.
 - `X` or a click on the Police Scanner shows why the police gave their last answer. It costs no turn.
 - `H` replays the tips, even after a run. `R`, `N` and `H` have buttons too.
 
@@ -81,6 +81,6 @@ Typefaces: Overpass and Overpass Mono, SIL Open Font License 1.1, bundled throug
 | Claude Code (Claude Opus 5.5, Opus 5.6) | Design, first prototype, tests, solver, block generator, road-sign interface and its drawings, review of every change |
 | Junie CLI (GPT-6.2 Sol) | Independent code review of the first prototype |
 | Junie CLI (Claude Sonnet 5.6) | Implementation work from written task packets |
-| Kiro CLI (GPT-5.6 Terra) | Independent code review of the three-block run and of the smoke preview round |
+| Kiro CLI (GPT-5.6 Terra) | Independent code review of the three-block run, the smoke preview round and the police reasons table |
 
 This table is updated as the project uses more tools (planned: ElevenLabs for voices and sound).
