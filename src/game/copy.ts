@@ -116,28 +116,42 @@ const DANGER_LINE: Record<CrewDanger, string> = {
   seen: 'Move or be seen',
 };
 
-const SMOKE_LINE: Record<CrewDanger, string> = {
-  caught: 'A cop still catches you',
-  seen: 'You would still be seen',
+export type WayOut = 'move' | 'smoke' | 'decoy' | 'none';
+
+const NO_SAFE_MOVE_LINE: Record<Exclude<WayOut, 'move'>, string> = {
+  smoke: 'No safe move. Use smoke.',
+  decoy: 'No safe move. Use a decoy.',
+  none: 'No safe move left',
+};
+
+const TOOL_FAILS_LINE: Record<CrewDanger, string> = {
+  caught: 'You still get caught',
+  seen: 'You will still be seen',
 };
 
 export function smokeSignText(danger: CrewDanger | null): SignText {
   return {
-    first: { left: danger ? SMOKE_LINE[danger] : 'Smoke hides these cells', right: '' },
+    first: { left: danger ? TOOL_FAILS_LINE[danger] : 'Smoke hides these cells', right: '' },
     second: '1 drops it, Esc cancels',
     urgent: false,
   };
 }
 
-export function signText(state: GameState, responder: string | null, danger: CrewDanger | null): SignText {
+export function signText(
+  state: GameState,
+  responder: string | null,
+  danger: CrewDanger | null,
+  wayOut: WayOut = 'move',
+): SignText {
   if (responder) {
     return {
-      first: { left: `${copName(responder)} will go here`, right: '' },
-      second: 'Enter throws, Esc cancels',
+      first: { left: danger ? TOOL_FAILS_LINE[danger] : `${copName(responder)} will go here`, right: '' },
+      second: '2 throws it, Esc cancels',
       urgent: false,
     };
   }
-  const second = danger ? DANGER_LINE[danger] : `Exit: ${openExits(state)}`;
+  const warning = danger && (wayOut === 'move' ? DANGER_LINE[danger] : NO_SAFE_MOVE_LINE[wayOut]);
+  const second = warning ?? `Exit: ${openExits(state)}`;
   const line = (left: string, right = ''): SignText => ({ first: { left, right }, second, urgent: danger !== null });
   if (state.hasLoot) return line('You have the package');
   if (state.exits.some((e) => e.pos.x === state.player.x && e.pos.y === state.player.y)) {

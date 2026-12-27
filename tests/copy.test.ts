@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createGame, scoreOf, step } from '../src/engine/engine';
 import type { EventKind, GameEvent, GameState } from '../src/engine/types';
 import { blockedText, copName, copPlate, dispatchNote, endText, exitSide, openExits, scannerLines, signText } from '../src/game/copy';
-import { bustCells, crewDanger, previewFor } from '../src/game/view';
-import { at, cameraAt, move, patrolOn, quiet, wait } from './helpers';
+import { beginRun } from '../src/engine/run';
+import { bustCells, crewDanger, previewFor, wayOut } from '../src/game/view';
+import { at, cameraAt, decoy, move, patrolOn, quiet, replay, wait } from './helpers';
 
 const withEvents = (events: GameEvent[]): GameState => ({ ...quiet(), events });
 const lastLine = (state: GameState) => scannerLines(state).at(-1)!.text;
@@ -84,11 +85,28 @@ describe('signText', () => {
     expect(signText(state, null, null).first.left).toBe('Package');
     expect(signText(state, null, null).first.right).toMatch(/^\d+ steps away$/);
     expect(signText({ ...state, hasLoot: true }, null, null).first.left).toBe('You have the package');
-    expect(signText(state, 'Unit 7', 'seen')).toEqual({
+    expect(signText(state, 'Unit 7', null)).toEqual({
       first: { left: 'Cop 7 will go here', right: '' },
-      second: 'Enter throws, Esc cancels',
+      second: '2 throws it, Esc cancels',
       urgent: false,
     });
+  });
+
+  it('says when the aimed decoy does not save the crew', () => {
+    const lines = (['caught', 'seen'] as const).map((danger) => signText(createGame(1), 'Unit 7', danger).first.left);
+    expect(lines).toEqual(['You still get caught', 'You will still be seen']);
+  });
+
+  it('only tells the crew to move when a move is safe, and names the tool that helps otherwise', () => {
+    const advice = (state: GameState) => {
+      const danger = crewDanger(state, previewFor(state, { kind: 'play' }));
+      return signText(state, null, danger, wayOut(state, danger)).second;
+    };
+    const cornered = replay(step(replay(beginRun(53).game, 'U'), decoy(5, 4)), 'RUUUUU....');
+    expect(advice(cornered)).toBe('No safe move. Use smoke.');
+    expect(advice({ ...cornered, smokeCharges: 0 })).toBe('No safe move left');
+    expect(advice(replay(beginRun(56274).game, 'DLRD1D'))).toBe('No safe move. Use a decoy.');
+    expect(advice(replay(beginRun(98320).game, 'R'))).toBe('Move or be seen');
   });
 
   it('warns a crew that is seen or caught if it stays', () => {

@@ -98,13 +98,13 @@ export function commandForKey(
   const dir = KEY_TO_DIR[k];
 
   if (mode === 'aim') {
-    if (k === 'Enter' || k === ' ') return { kind: 'confirm' };
-    if (k === 'Escape' || k === '2') return { kind: 'cancel' };
+    if (k === 'Enter' || k === '2') return { kind: 'confirm' };
+    if (k === 'Escape') return { kind: 'cancel' };
     return dir ? { kind: 'cursor', dir } : null;
   }
 
   if (mode === 'smoke') {
-    if (k === 'Enter' || k === ' ' || k === '1') return { kind: 'confirm' };
+    if (k === 'Enter' || k === '1') return { kind: 'confirm' };
     if (k === '2') return { kind: 'tool', tool: 'decoy' };
     return k === 'Escape' || dir ? { kind: 'cancel' } : null;
   }
@@ -171,6 +171,17 @@ export function firstCursor(targets: readonly Vec[], crew: Vec): Vec | undefined
   return [...targets].sort((a, b) => manhattan(b, crew) - manhattan(a, crew))[0];
 }
 
+export function safestCursor(state: GameState): Vec | undefined {
+  const throws = legalDecoyTargets(state).map((target) => ({ target, after: step(state, { kind: 'decoy', target }) }));
+  const alive = throws.filter(({ after }) => after.status !== 'busted');
+  const unseen = alive.filter(({ after }) => after.heat === state.heat);
+  const best = [unseen, alive, throws].find((group) => group.length > 0) ?? [];
+  return firstCursor(
+    best.map(({ target }) => target),
+    state.player,
+  );
+}
+
 export function moveCursor(targets: readonly Vec[], cursor: Vec, dir: Dir): Vec {
   const d = DELTA[dir];
   const ahead = targets.filter((t) => (t.x - cursor.x) * d.x + (t.y - cursor.y) * d.y > 0);
@@ -213,7 +224,7 @@ export function resolve(
     case 'tool': {
       if (!toolReady(state, command.tool)) return { kind: 'reject' };
       if (command.tool === 'smoke') return { kind: 'mode', mode: { kind: 'smoke' } };
-      const cursor = firstCursor(legalDecoyTargets(state), state.player);
+      const cursor = safestCursor(state);
       return cursor ? { kind: 'mode', mode: { kind: 'aim', cursor } } : { kind: 'reject' };
     }
     case 'cursor': {

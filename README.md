@@ -6,6 +6,8 @@ Entry for the Starfield Labs Ultimate AI Game Hackathon (built from 2026-12-22).
 
 ## Play locally
 
+Needs Node 22 (22.12 or later), 24, or 26 and up.
+
 ```bash
 npm install
 npm run dev
@@ -19,7 +21,8 @@ Controls:
 
 - Arrows, WASD or a click on a neighbouring cell to move, Space or the Wait button to wait.
 - `1` shows which cells smoke would cover, `1` again drops it there for 3 turns, counting this one. Nobody sees into it, but it stays where it was dropped and a patrol can still drive through. It uses the turn.
-- `2` aims a decoy: pick a highlighted cell, and the patrol nearest that cell leaves its route to check it. That patrol can still see the crew. It uses the turn.
+- `2` aims a decoy: pick a highlighted cell, press `2` again or Enter, and the patrol nearest that cell leaves its route to check it. That patrol can still see the crew. It uses the turn.
+- With smoke or a decoy in hand, `Esc` puts it back and Space does nothing.
 - `1`, `2` and `3` pick between blocks.
 - `R` restarts the run from block 1, `N` starts a new one. Both ask first in the middle of a run.
 - `H` replays the tips, also after a run. All three can be clicked.
@@ -33,7 +36,7 @@ The board speaks in road signs. A yellow box junction is watched after your next
 ## Develop
 
 ```bash
-npm test          # rules engine tests + solver check on every start of block 1
+npm test          # rules engine tests + solver check on every fair start of Harbor Block
 npm run typecheck
 npm run balance   # plays 1,000 seeds with two bots, writes docs/balance-report.md
 npm run build     # static build in dist/

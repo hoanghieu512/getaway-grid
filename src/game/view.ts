@@ -1,9 +1,9 @@
 import { legalDecoyTargets, previewThreats, step } from '../engine/engine';
 import { add, DELTA, DIRS, eq, key } from '../engine/geometry';
 import { PICKS, type StopPick } from '../engine/run';
-import type { GameState, Patrol, Vec } from '../engine/types';
+import type { Action, GameState, Patrol, Vec } from '../engine/types';
 import { visionMap } from '../engine/vision';
-import { lastSightings, type CrewDanger } from './copy';
+import { lastSightings, type CrewDanger, type WayOut } from './copy';
 import { toolInHand, toolReady, type Button, type Mode } from './input';
 
 export const WIDTH = 1440;
@@ -129,6 +129,17 @@ export function crewDanger(state: GameState, preview: ReturnType<typeof previewT
   return dangerCells(state, preview).some((cell) => eq(cell, state.player)) ? 'seen' : null;
 }
 
+export function wayOut(state: GameState, danger: CrewDanger | null): WayOut {
+  const helps = (action: Action): boolean => {
+    const after = step(state, action);
+    if (after === state || after.status === 'busted') return false;
+    return danger === 'caught' || after.heat === state.heat;
+  };
+  if (danger === null || DIRS.some((dir) => helps({ kind: 'move', dir }))) return 'move';
+  if (helps({ kind: 'smoke' })) return 'smoke';
+  return legalDecoyTargets(state).some((target) => helps({ kind: 'decoy', target })) ? 'decoy' : 'none';
+}
+
 export const isCopOnCrew = (state: GameState): boolean => state.patrols.some((p) => eq(p.pos, state.player));
 
 export function isPackageCovered(state: GameState, mode: Mode, preview: ReturnType<typeof previewThreats>): boolean {
@@ -203,7 +214,7 @@ export function panelButtons(state: GameState, mode: Mode) {
   return PANEL_BUTTONS.map((b) => ({
     ...b,
     label: labels[b.id],
-    ready: b.id === 'wait' ? state.status === 'playing' : toolReady(state, b.id),
+    ready: b.id === 'wait' ? state.status === 'playing' && toolInHand(mode) === null : toolReady(state, b.id),
     active: toolInHand(mode)?.kind === b.id,
   }));
 }

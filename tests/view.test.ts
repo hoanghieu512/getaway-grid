@@ -394,6 +394,12 @@ describe('panel', () => {
     expect(crewDanger(open, previewFor(open, mode))).toBeNull();
   });
 
+  it('turns the Wait plate off while a tool is in hand', () => {
+    const state = createGame(1);
+    const modes: Mode[] = [{ kind: 'smoke' }, { kind: 'aim', cursor: legalDecoyTargets(state)[0]! }];
+    for (const mode of modes) expect(panelButtons(state, mode).at(-1), mode.kind).toMatchObject({ id: 'wait', ready: false });
+  });
+
   it('lights the decoy plate while aiming', () => {
     const state = createGame(1);
     const mode: Mode = { kind: 'aim', cursor: legalDecoyTargets(state)[0]! };

@@ -6,7 +6,7 @@ import type { Drawing } from './art';
 import { dispatchNote, placeText, scannerLines, signText, smokeSignText } from './copy';
 import type { Button, Mode } from './input';
 import { COLORS, DENSITY, heavy, INK, scanner, sign } from './theme';
-import { crewDanger, heatPips, LINK_BUTTONS, PANEL_BUTTONS, panelButtons, PANEL_WIDTH, PANEL_X, previewFor } from './view';
+import { crewDanger, heatPips, LINK_BUTTONS, PANEL_BUTTONS, panelButtons, PANEL_WIDTH, PANEL_X, previewFor, wayOut } from './view';
 
 const RIGHT = PANEL_X + PANEL_WIDTH;
 const HEAT_Y = 344;
@@ -102,7 +102,7 @@ export class Panel {
     g.fillStyle(COLORS.paint).fillRect(PANEL_X + 32, 118, PANEL_WIDTH - 64, 4);
     const danger = crewDanger(s, previewFor(s, mode));
     const responder = mode.kind === 'aim' ? decoyResponder(s, mode.cursor) : null;
-    const text = mode.kind === 'smoke' ? smokeSignText(danger) : signText(s, responder, danger);
+    const text = mode.kind === 'smoke' ? smokeSignText(danger) : signText(s, responder, danger, wayOut(s, danger));
     this.first.left.setText(text.first.left);
     this.first.right.setText(text.first.right);
     this.second.setText(text.second).setColor(text.urgent ? INK.yellow : INK.white);

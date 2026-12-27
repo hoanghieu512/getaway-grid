@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, legalDecoyTargets, step } from '../src/engine/engine';
 import { eq, key, manhattan } from '../src/engine/geometry';
+import { beginRun, pickNext } from '../src/engine/run';
 import {
   actionForCell,
   chooseSeed,
@@ -20,7 +21,7 @@ import {
   type Mode,
 } from '../src/game/input';
 import { pickButtons, stopButtonAt } from '../src/game/view';
-import { at } from './helpers';
+import { at, cameraAt, replay } from './helpers';
 
 type Modifiers = { repeat?: boolean; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean };
 const press = (key: string, changes: Modifiers = {}, mode: Mode['kind'] = 'play') =>
@@ -83,13 +84,36 @@ describe('commandForKey', () => {
   it('moves, confirms and cancels while aiming, and never takes a plain turn', () => {
     expect(press('ArrowUp', {}, 'aim')).toEqual({ kind: 'cursor', dir: 'N' });
     expect(press('d', {}, 'aim')).toEqual({ kind: 'cursor', dir: 'E' });
-    for (const key of ['Enter', ' ']) expect(press(key, {}, 'aim'), key).toEqual({ kind: 'confirm' });
-    for (const key of ['Escape', '2']) expect(press(key, {}, 'aim'), key).toEqual({ kind: 'cancel' });
+    for (const key of ['Enter', '2']) expect(press(key, {}, 'aim'), key).toEqual({ kind: 'confirm' });
+    expect(press('Escape', {}, 'aim')).toEqual({ kind: 'cancel' });
     expect(press('1', {}, 'aim')).toBeNull();
     expect(press('r', {}, 'aim')).toEqual({ kind: 'retry' });
     expect(press('n', {}, 'aim')).toEqual({ kind: 'new' });
   });
 });
+
+describe('a tool in hand', () => {
+  it('is never spent by Space', () => {
+    for (const mode of ['smoke', 'aim'] as const) expect(press(' ', {}, mode), mode).toBeNull();
+  });
+
+  it('is used by the second press of its own key', () => {
+    expect(press('1', {}, 'smoke')).toEqual({ kind: 'confirm' });
+    expect(press('2', {}, 'aim')).toEqual({ kind: 'confirm' });
+  });
+});
+
+function aboutToBeCaught() {
+  const first = beginRun(505);
+  const second = pickNext({ ...first, game: replay(first.game, 'RRRURUUU') }, 'smoke');
+  return replay(second.game, 'UR1..');
+}
+
+function openedAim(state: Parameters<typeof toolReady>[0]) {
+  const effect = resolve(play, state, { kind: 'tool', tool: 'decoy' });
+  if (effect?.kind !== 'mode' || effect.mode.kind !== 'aim') throw new Error('Aim mode did not open');
+  return effect.mode.cursor;
+}
 
 describe('resolve', () => {
   const state = createGame(1);
@@ -147,7 +171,7 @@ describe('resolve', () => {
     const preview: Mode = { kind: 'smoke' };
     const drop = { kind: 'act', action: { kind: 'smoke' } };
     expect(resolve(play, state, { kind: 'tool', tool: 'smoke' })).toEqual({ kind: 'mode', mode: preview });
-    for (const key of ['1', ' ', 'Enter']) expect(resolve(preview, state, press(key, {}, 'smoke')!), key).toEqual(drop);
+    for (const key of ['1', 'Enter']) expect(resolve(preview, state, press(key, {}, 'smoke')!), key).toEqual(drop);
     const cells = smokeCells(state);
     expect(cells).toEqual(step(state, { kind: 'smoke' }).smoke[0]!.cells);
     for (const cell of cells) expect(commandForClick(preview, state, cell, null)).toEqual({ kind: 'confirm' });
@@ -179,6 +203,19 @@ describe('resolve', () => {
     const cursor = targets.find((t) => manhattan(t, state.player) === farthest)!;
     expect(farthest).toBeGreaterThan(1);
     expect(effect).toEqual({ kind: 'mode', mode: { kind: 'aim', cursor } });
+  });
+
+  it('opens aim mode on a cell that saves a crew about to be caught, unseen if it can', () => {
+    const trapped = aboutToBeCaught();
+    expect(step(trapped, { kind: 'wait' }).status).toBe('busted');
+    const thrown = step(trapped, { kind: 'decoy', target: openedAim(trapped) });
+    expect([thrown.status, thrown.heat]).toEqual(['playing', trapped.heat]);
+  });
+
+  it('opens aim mode on a cell that saves the crew even when it will be seen', () => {
+    const watched = { ...aboutToBeCaught(), cameras: [cameraAt(at(2, 8), ['N'])] };
+    const thrown = step(watched, { kind: 'decoy', target: openedAim(watched) });
+    expect([thrown.status, thrown.heat]).toEqual(['playing', watched.heat + 1]);
   });
 
   it('rejects a tool with no charge or after the run', () => {
