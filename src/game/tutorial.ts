@@ -51,7 +51,7 @@ export function dueTip(state: GameState, coach: Coach): TipId | null {
 
 export function nextLabel(state: GameState, coach: Coach, id: TipId): string {
   if (dueTip(state, markSeen(coach, id))) return 'Next';
-  return id === 'goal' ? 'Got it, drive one cell' : 'Got it';
+  return id === 'goal' ? 'Got it. Make a move' : 'Got it';
 }
 
 export const markSeen = (coach: Coach, id: TipId): Coach => ({ ...coach, seen: [...coach.seen, id] });
@@ -63,17 +63,17 @@ export function tipText(state: GameState, id: TipId): { title: string; body: str
     case 'goal':
       return {
         title: 'Get the package',
-        body: 'The orange car is you. Drive to the package first.\n\nUse the arrows, WASD, or click the next cell.',
+        body: 'The orange car is you. Drive to the package first.\n\nUse arrow keys, WASD, or click a cell next to you.',
       };
     case 'cops':
       return {
-        title: 'Cops move when you do',
+        title: 'Cops move every turn',
         body: 'A red sign shows where a cop goes next.\n\nNever drive onto a cop or a red sign.',
       };
     case 'watched':
       return {
         title: 'Yellow boxes are watched',
-        body: 'They show where cops and cameras look after your next move.\n\nMove into one, or stay in one, and you are seen.\n\nA camera adds 1 heat, a cop adds 2.',
+        body: 'They show where cops and cameras will look next. End your turn in one and you are seen.\n\nA camera adds 1 heat. A cop adds 2.\n\nOn a camera, the yellow arrow is its next look. The white one comes after.',
       };
     case 'heat': {
       const canClose = state.exits.filter((e) => !e.blocked).length > 1;
@@ -89,12 +89,12 @@ export function tipText(state: GameState, id: TipId): { title: string; body: str
     case 'tools':
       return {
         title: 'In trouble?',
-        body: 'Smoke hides your cell and the ones beside it for 3 turns, counting this one. It stays put, and cops can still drive through it.\n\nDecoy lures the cop nearest the cell you pick. It can still see you.\n\nEach uses your turn. What you save goes with you to the next block.',
+        body: 'Smoke hides your cell and the ones beside it for 3 turns, counting this one. It stays put, and cops can still drive through it.\n\nA decoy lures the cop nearest to it. That cop can still see you.\n\nEach one costs a turn. Unused tools carry over to the next block.',
       };
     case 'exits':
       return {
         title: 'Get out',
-        body: 'With the package, reach any green exit to clear the block. Three blocks make a run.\n\nFewer turns and lower heat give more points.',
+        body: 'With the package, reach any green exit to clear the block.\n\nA run is three blocks. Fewer turns and less new heat score more.',
       };
   }
 }
@@ -120,7 +120,7 @@ export function tipHoles(state: GameState, id: TipId): Rect[] {
   }
 }
 
-const CARD_HEIGHT: Record<TipId, number> = { goal: 380, cops: 380, watched: 440, heat: 440, tools: 540, exits: 440 };
+const CARD_HEIGHT: Record<TipId, number> = { goal: 380, cops: 380, watched: 530, heat: 440, tools: 540, exits: 440 };
 
 export function tipCard(id: TipId): Rect {
   const onBoard = id === 'heat' || id === 'tools';

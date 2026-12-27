@@ -74,7 +74,7 @@ describe('when tips appear', () => {
 
   it('promises another tip only when one follows', () => {
     const start = createGame(TRAINING_SEED);
-    expect(nextLabel(start, NEW_COACH, 'goal')).toBe('Got it, drive one cell');
+    expect(nextLabel(start, NEW_COACH, 'goal')).toBe('Got it. Make a move');
     expect(nextLabel(start, FULL_TOUR, 'goal')).toBe('Next');
     const one = step(start, move('E'));
     const { coach } = readAll(start, NEW_COACH);

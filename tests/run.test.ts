@@ -114,7 +114,7 @@ describe('between blocks', () => {
     const seen = step(open, wait);
     expect(seen.heat).toBe(4);
     expect(seen.decisions).toHaveLength(1);
-    expect(scannerLines(seen).map((l) => l.text)).toContain('Camera saw you: +1 heat (4/5)');
+    expect(scannerLines(seen).map((l) => l.text)).toContain('A camera saw you: +1 heat (4/5).');
   });
 });
 
@@ -131,9 +131,11 @@ describe('score of a run', () => {
     expect([runStatus(won), runScore(won)]).toEqual(['won', 1400 + 600]);
     expect(runEndText(won)).toMatchObject({
       escaped: true,
-      detail: '50 turns, 5 heat picked up',
+      detail: '50 turns, 5 heat added',
       scores: [{ score: '500' }, { score: '900' }, { score: '600' }, { label: 'Total', score: '2000' }, { label: 'New best', score: '2000' }],
     });
+    const clean = { ...won, cleared: won.cleared.map((b) => ({ ...b, heatGained: 0 })), game: { ...won.game, heat: won.game.heatAtStart } };
+    expect(runEndText(clean)).toMatchObject({ title: 'CLEAN GETAWAY', detail: '50 turns, no heat' });
     const lost = bust(run);
     expect([runStatus(lost), runScore(lost)]).toEqual(['lost', 1400]);
     expect(runEndText(lost)).toMatchObject({
@@ -183,8 +185,8 @@ describe('run in progress', () => {
     expect(placeText(stop)).toBe('Block 1 of 3');
     expect(stopText(stop)).toMatchObject({
       title: 'BLOCK 1 CLEARED',
-      score: 'Score 600: 1000 - 200 for turns - 200 for heat',
-      prompt: 'Pick one for block 2',
+      score: 'Score 600: 1000, turns -200, heat -200',
+      prompt: 'Pick one for Block 2',
       picks: { cool: { change: 'Heat 2 to 1' }, smoke: { change: 'x0 to x1' }, decoy: { change: 'x1 to x2' } },
     });
   });

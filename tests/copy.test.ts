@@ -24,6 +24,8 @@ describe('names', () => {
     });
     expect(openExits(only('top', 'right'))).toBe('top or right');
     expect(openExits(only('bottom'))).toBe('bottom');
+    const shuffled = { ...quiet(), exits: [at(8, 4), at(4, 8), at(0, 4), at(4, 0)].map((pos, i) => ({ id: `E${i}`, pos, blocked: false })) };
+    expect(openExits(shuffled)).toBe('top, left, right or bottom');
   });
 });
 
@@ -55,6 +57,26 @@ describe('scannerLines', () => {
     );
     expect(lines).toHaveLength(kinds.length);
     for (const { text } of lines) expect(text).not.toMatch(/Unit|undefined|\d,\s*\d/);
+  });
+
+  it('stops at the limit without a sum that does not add up', () => {
+    const spotted = (kind: EventKind, by: string) => ({ turn: 1, kind, text: '', by });
+    const texts = scannerLines({
+      ...withEvents([spotted('camera_spotted', 'Cam A'), spotted('patrol_spotted', 'Unit 7'), spotted('patrol_spotted', 'Unit 12')]),
+      heatAtStart: 1,
+    }).map((l) => l.text);
+    expect(texts).toEqual(['A camera saw you: +1 heat (2/5).', 'Cop 7 saw you: +2 heat (4/5).', 'Cop 12 saw you: heat 5/5.']);
+  });
+
+  it('tells what happened in the past tense and in whole sentences', () => {
+    const kinds: EventKind[] = ['start', 'sweep', 'backup', 'decoy_used'];
+    const texts = scannerLines(withEvents(kinds.map((kind) => ({ turn: 1, kind, text: '', by: 'Backup 1' })))).map((l) => l.text);
+    expect(texts).toEqual([
+      `You entered ${quiet().block}.`,
+      'Cop B started searching for you.',
+      'Cop B joined the chase.',
+      'Your decoy lured Cop B.',
+    ]);
   });
 
   it('fits every line in the width of the scanner', () => {
@@ -191,7 +213,7 @@ describe('dispatchNote', () => {
 describe('askText', () => {
   it('names the keys that work, and what the way back leads to', () => {
     expect(askText('retry', false)).toEqual({
-      title: 'Restart from block 1?',
+      title: 'Restart from Block 1?',
       body: 'Press R or Enter to restart. Esc keeps driving.',
       confirm: 'Restart',
       cancel: 'Keep driving',
@@ -226,10 +248,10 @@ describe('endText', () => {
       escaped: true,
       title: 'GOT AWAY',
       cause: 'Score 740',
-      score: '1000 - 160 for turns - 100 for heat',
+      score: '1000, turns -160, heat -100',
     });
-    expect(endText({ ...won, heat: 0 })!.title).toBe('CLEAN GETAWAY');
-    expect(endText({ ...won, turn: 90 })!.score).toBe('100 is the lowest score');
+    expect(endText({ ...won, heat: 0 })).toMatchObject({ title: 'CLEAN GETAWAY', score: '1000, turns -160, no heat' });
+    expect(endText({ ...won, turn: 90 })!.score).toBe('100 is the minimum');
   });
 
   it('gives the cause of a bust', () => {
@@ -238,7 +260,7 @@ describe('endText', () => {
       escaped: false,
       title: 'BUSTED',
       cause: 'You drove into Cop 7.',
-      score: "Never drive onto a cop's cell.",
+      score: 'Never drive into a cop, even one about to leave.',
     });
   });
 
@@ -252,7 +274,7 @@ describe('endText', () => {
       [1, 4],
       [0, 4],
     ]);
-    expect(endText(step({ ...quiet(), patrols: [near] }, wait))!.score).toMatch(/was on your cell/);
+    expect(endText(step({ ...quiet(), patrols: [near] }, wait))!.score).toMatch(/red sign on your cell/);
   });
 
   it('joins any number of cops and cameras into one sentence', () => {

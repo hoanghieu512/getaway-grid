@@ -10,7 +10,9 @@ export const copName = (id: string): string => (id === BACKUP_ID ? 'Cop B' : id.
 
 export const copPlate = (id: string): string => (id === BACKUP_ID ? 'B' : id.replace('Unit ', ''));
 
-export function exitSide(state: GameState, at: Vec): string {
+const EXIT_SIDES = ['top', 'left', 'right', 'bottom'] as const;
+
+export function exitSide(state: GameState, at: Vec): (typeof EXIT_SIDES)[number] {
   if (at.y === 0) return 'top';
   if (at.y === state.height - 1) return 'bottom';
   return at.x === 0 ? 'left' : 'right';
@@ -21,7 +23,7 @@ const joinList = (words: readonly string[], last: 'and' | 'or'): string =>
 
 export const openExits = (state: GameState): string =>
   joinList(
-    state.exits.filter((e) => !e.blocked).map((e) => exitSide(state, e.pos)),
+    EXIT_SIDES.filter((side) => state.exits.some((e) => !e.blocked && exitSide(state, e.pos) === side)),
     'or',
   );
 
@@ -34,10 +36,10 @@ export function lastSightings(state: GameState): string[] {
 }
 
 const BUST_ADVICE: Record<BustCause, string> = {
-  ran_into: "Never drive onto a cop's cell.",
+  ran_into: 'Never drive into a cop, even one about to leave.',
   stepped_into: 'A red sign shows where a cop goes next. Stay off it.',
-  caught: 'The red sign was on your cell. Move off it in time.',
-  heat: 'You moved into, or stayed in, a yellow box.',
+  caught: 'A red sign on your cell means: move now.',
+  heat: 'You ended your turn in a yellow box.',
 };
 
 function bustCause(state: GameState): string {
@@ -62,7 +64,7 @@ function bustLine(e: GameEvent): string {
     case 'caught':
       return `${cop} caught you.`;
     default:
-      return 'Heat maxed out. Every cop closes in.';
+      return 'Heat is full. Every cop closed in.';
   }
 }
 
@@ -75,31 +77,33 @@ export interface ScannerLine {
 export function scannerLines(state: GameState): ScannerLine[] {
   let heat = state.heatAtStart;
   const seen = (who: string, gain: number) => {
-    heat = Math.min(state.maxHeat, heat + gain);
-    return `${who} saw you: +${gain} heat (${heat}/${state.maxHeat})`;
+    const total = heat + gain;
+    heat = Math.min(state.maxHeat, total);
+    const change = total > state.maxHeat ? `heat ${heat}/${state.maxHeat}` : `+${gain} heat (${heat}/${state.maxHeat})`;
+    return `${who} saw you: ${change}.`;
   };
   return state.events.map((e) => {
     const line = (text: string, color: string = INK.amber) => ({ turn: e.turn, text, color });
     const cop = copName(e.by ?? '');
     switch (e.kind) {
       case 'start':
-        return line(`You enter ${state.block}.`);
+        return line(`You entered ${state.block}.`);
       case 'loot_taken':
         return line('You got the package.', INK.good);
       case 'camera_spotted':
-        return line(seen('Camera', HEAT_BY_CAMERA), INK.alert);
+        return line(seen('A camera', HEAT_BY_CAMERA), INK.alert);
       case 'patrol_spotted':
         return line(seen(cop, HEAT_BY_PATROL), INK.alert);
       case 'roadblock':
         return line(`Police closed the ${exitSide(state, e.at!)} exit.`, INK.alert);
       case 'sweep':
-        return line(`${cop} is searching for you.`);
+        return line(`${cop} started searching for you.`);
       case 'backup':
-        return line('A backup cop joins the chase.');
+        return line(`${cop} joined the chase.`);
       case 'smoke_used':
         return line('You dropped smoke.');
       case 'decoy_used':
-        return line(`Your decoy draws ${cop}.`);
+        return line(`Your decoy lured ${cop}.`);
       case 'escaped':
         return line(`You got out through the ${exitSide(state, e.at!)} exit.`, INK.good);
       case 'busted':
@@ -136,7 +140,7 @@ const TOOL_FAILS_LINE: Record<CrewDanger, string> = {
 
 export function smokeSignText(danger: CrewDanger | null): SignText {
   return {
-    first: { left: danger ? TOOL_FAILS_LINE[danger] : 'Smoke hides these cells', right: '' },
+    first: { left: danger ? TOOL_FAILS_LINE[danger] : 'Smoke will hide these', right: '' },
     second: '1 drops it, Esc cancels',
     urgent: false,
   };
@@ -191,7 +195,7 @@ export function askText(ask: 'retry' | 'new', betweenBlocks: boolean): AskText {
   const back = betweenBlocks ? 'Esc goes back.' : 'Esc keeps driving.';
   const cancel = betweenBlocks ? 'Go back' : 'Keep driving';
   return ask === 'retry'
-    ? { title: 'Restart from block 1?', body: `Press R or Enter to restart. ${back}`, confirm: 'Restart', cancel }
+    ? { title: 'Restart from Block 1?', body: `Press R or Enter to restart. ${back}`, confirm: 'Restart', cancel }
     : { title: 'Start a new run?', body: `Press N or Enter to start. ${back}`, confirm: 'New run', cancel };
 }
 
@@ -209,14 +213,14 @@ export function endText(state: GameState): EndText | null {
     return { escaped: false, title: 'BUSTED', cause: bustCause(state), score: advice };
   }
   const gained = state.heat - state.heatAtStart;
-  const sum = `${SCORE.base} - ${SCORE.perTurn * state.turn} for turns - ${SCORE.perHeat * gained} for heat`;
+  const sum = `${SCORE.base}, turns -${SCORE.perTurn * state.turn}, ${gained > 0 ? `heat -${SCORE.perHeat * gained}` : 'no heat'}`;
   const score = scoreOf(state);
   const floored = score > SCORE.base - SCORE.perTurn * state.turn - SCORE.perHeat * gained;
   return {
     escaped: true,
     title: gained === 0 ? 'CLEAN GETAWAY' : 'GOT AWAY',
     cause: `Score ${score}`,
-    score: floored ? `${SCORE.floor} is the lowest score` : sum,
+    score: floored ? `${SCORE.floor} is the minimum` : sum,
   };
 }
 
@@ -249,11 +253,11 @@ export function stopText(run: Run): StopText {
   return {
     title: `BLOCK ${blockNumber(run)} CLEARED`,
     score: `${block.cause}: ${block.score}`,
-    prompt: `Pick one for block ${blockNumber(run) + 1}`,
+    prompt: `Pick one for Block ${blockNumber(run) + 1}`,
     picks: {
       cool: { label: 'Lay low', change: game.heat > 0 ? `Heat ${game.heat} to ${game.heat - 1}` : 'No heat to lose' },
-      smoke: { label: 'One more smoke', change: `x${game.smokeCharges} to x${game.smokeCharges + 1}` },
-      decoy: { label: 'One more decoy', change: `x${game.decoyCharges} to x${game.decoyCharges + 1}` },
+      smoke: { label: '+1 smoke', change: `x${game.smokeCharges} to x${game.smokeCharges + 1}` },
+      decoy: { label: '+1 decoy', change: `x${game.decoyCharges} to x${game.decoyCharges + 1}` },
     },
   };
 }
@@ -289,7 +293,7 @@ export function runEndText(run: Run, previousBest = 0): RunEndText | null {
     escaped: true,
     title: heat === 0 ? 'CLEAN GETAWAY' : 'YOU GOT AWAY',
     cause: `All ${BLOCKS_PER_RUN} blocks cleared`,
-    detail: `${turns} turns, ${heat} heat picked up`,
+    detail: `${turns} turns, ${heat > 0 ? `${heat} heat added` : 'no heat'}`,
     scores,
     newBest,
   };
