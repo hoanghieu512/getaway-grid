@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { step } from '../src/engine/engine';
-import { TRAINING_SEED } from '../src/engine/generator';
+import { startRun, TRAINING_SEED } from '../src/engine/generator';
 import {
   beginRun,
   blockNumber,
@@ -43,6 +43,21 @@ describe('blocks of a run', () => {
       expect(new Set(seeds).size).toBe(3);
     }
     expect(beginRun(TRAINING_SEED).game.block).toBe('Harbor Block');
+  });
+
+  it('draws other later blocks for another seed', () => {
+    const later = [1, 7, 53, TRAINING_SEED].map((seed) => blockSeeds(seed).slice(1).join());
+    expect(new Set(later).size).toBe(later.length);
+  });
+
+  it('opens the second and third seed of the run after each pick', () => {
+    const [, second, third] = blockSeeds(53);
+    let run = pickNext(clear(beginRun(53)), 'smoke');
+    expect(run.game.tiles).toEqual(startRun(second!).tiles);
+    expect(run.game.seed).toBe(second);
+    run = pickNext(clear(run), 'smoke');
+    expect(run.game.tiles).toEqual(startRun(third!).tiles);
+    expect(run.game.seed).toBe(third);
   });
 
   it.each([1, 53, TRAINING_SEED, MAX_SEED])('can be won from seed %i at heat 4 without tools', (seed) => {
