@@ -39,7 +39,7 @@ Each line names what gave that answer its score. No coordinates, no internal nam
 ## When it opens and closes
 
 - It opens by itself on the turn the police answer, and the scanner is back after the next turn. It never blocks a key, a click or the board.
-- `X`, or a click on the scanner, switches between the scanner and the last answer in this block at any time. Before the first answer it says "The police have not answered yet." After it, the scanner shows "X: why?" in its corner.
+- `X`, or a click on the scanner, switches between the scanner and the last answer in this block at any time while driving. On a tip or a question such as "Restart from Block 1?", `X` does what any other key does there. Before the first answer it says "The police have not answered yet." After it, the scanner shows "X: why?" in its corner.
 - Closing it on a turn the police answered also stops it from opening by itself. Opening it again turns that back on. The browser remembers the choice.
 - It uses no turn. It stays closed while a tip is open and once the block is over.
 

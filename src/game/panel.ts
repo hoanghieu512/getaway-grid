@@ -5,6 +5,7 @@ import type { GameState } from '../engine/types';
 import type { Drawing } from './art';
 import { dispatchNote, outcomeSignText, placeText, REASONS_HINT, reasonsText, scannerLines, signText, smokeSignText, type SignText } from './copy';
 import type { Button, Mode } from './input';
+import { canSwitchReasons } from './reasons';
 import { ReasonsTable } from './reasonsTable';
 import { COLORS, DENSITY, heavy, INK, scanner, sign } from './theme';
 import { crewDanger, heatPips, LINK_BUTTONS, PANEL_BUTTONS, panelButtons, PANEL_WIDTH, PANEL_X, previewFor, SCANNER_AREA, wayOut } from './view';
@@ -94,7 +95,9 @@ export class Panel {
 
     const box = SCANNER_AREA;
     g.fillStyle(COLORS.ink).fillRoundedRect(box.x, box.y, box.width, box.height, 12);
-    if (hover === 'reasons') g.lineStyle(3, COLORS.paint).strokeRoundedRect(box.x + 5, box.y + 5, box.width - 10, box.height - 10, 9);
+    if (hover === 'reasons' && canSwitchReasons(s, mode)) {
+      g.lineStyle(3, COLORS.paint).strokeRoundedRect(box.x + 5, box.y + 5, box.width - 10, box.height - 10, 9);
+    }
     this.logTitle.setVisible(!showReasons);
     this.hint.setVisible(!showReasons && s.status === 'playing' && s.decisions.length > 0);
     if (showReasons) this.reasons.show(reasonsText(s));

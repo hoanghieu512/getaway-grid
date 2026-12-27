@@ -22,6 +22,11 @@ export function toggleReasons(reasons: Reasons, state: GameState): Reasons {
 export const showsReasons = (reasons: Reasons, state: GameState, mode: Mode): boolean =>
   reasons.open && state.status === 'playing' && mode.kind !== 'tip';
 
+const SWITCH_MODES: ReadonlySet<Mode['kind']> = new Set(['play', 'smoke', 'aim']);
+
+export const canSwitchReasons = (state: GameState, mode: Mode): boolean =>
+  state.status === 'playing' && SWITCH_MODES.has(mode.kind);
+
 const AUTO_KEY = 'getaway-grid:reasons';
 
 export function readAutoReasons(storage: () => Pick<Storage, 'getItem'>): boolean {

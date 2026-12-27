@@ -6,7 +6,7 @@ import { DIRS } from '../src/engine/geometry';
 import type { GameState } from '../src/engine/types';
 import { reasonsText } from '../src/game/copy';
 import { commandForClick, commandForKey, resolve, type Mode } from '../src/game/input';
-import { afterTurn, FRESH_REASONS, readAutoReasons, saveAutoReasons, showsReasons, toggleReasons } from '../src/game/reasons';
+import { afterTurn, canSwitchReasons, FRESH_REASONS, readAutoReasons, saveAutoReasons, showsReasons, toggleReasons } from '../src/game/reasons';
 import { buttonAt, SCANNER_AREA, stopButtonAt } from '../src/game/view';
 import { at, move, quiet, replay } from './helpers';
 
@@ -186,6 +186,14 @@ describe('X and the scanner', () => {
       expect(commandForClick(mode, state, at(20, 20), buttonAt(middle, state)), mode.kind).toEqual({ kind: 'reasons' });
       expect(resolve(mode, state, { kind: 'reasons' }), mode.kind).toEqual({ kind: 'reasons' });
     }
+  });
+
+  it('are offered only where they work', () => {
+    const state = twoMarks();
+    for (const mode of modes) expect(canSwitchReasons(state, mode), mode.kind).toBe(true);
+    const closed: Mode[] = [{ kind: 'title' }, { kind: 'tip', tip: 'heat' }, { kind: 'ask', ask: 'retry' }, { kind: 'stop' }];
+    for (const mode of closed) expect(canSwitchReasons(state, mode), mode.kind).toBe(false);
+    expect(canSwitchReasons({ ...state, status: 'busted' }, { kind: 'play' })).toBe(false);
   });
 
   it('do nothing once the block is over', () => {
