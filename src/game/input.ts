@@ -17,7 +17,7 @@ export type Mode =
 
 export type Tool = 'smoke' | 'decoy';
 
-export type Button = Tool | 'wait' | 'retry' | 'new' | 'help' | 'skip' | 'next' | 'confirm' | 'cancel' | `pick-${StopPick}`;
+export type Button = Tool | 'wait' | 'retry' | 'new' | 'help' | 'skip' | 'next' | 'confirm' | 'cancel' | 'reasons' | `pick-${StopPick}`;
 
 export type Command =
   | { kind: 'act'; action: Action }
@@ -31,7 +31,8 @@ export type Command =
   | { kind: 'pick'; pick: StopPick }
   | { kind: 'cursor'; dir: Dir }
   | { kind: 'confirm' }
-  | { kind: 'cancel' };
+  | { kind: 'cancel' }
+  | { kind: 'reasons' };
 
 /** Kept apart from Command so that only `act` can ever take a turn. */
 export type Effect =
@@ -43,6 +44,7 @@ export type Effect =
   | { kind: 'skip' }
   | { kind: 'help' }
   | { kind: 'pick'; pick: StopPick }
+  | { kind: 'reasons' }
   | { kind: 'reject' };
 
 const KEY_TO_DIR: Record<string, Dir> = {
@@ -95,6 +97,7 @@ export function commandForKey(
     return { kind: k === 'Enter' ? 'confirm' : 'cancel' };
   }
   if (k === 'h') return { kind: 'help' };
+  if (k === 'x' && mode !== 'stop') return { kind: 'reasons' };
   const dir = KEY_TO_DIR[k];
 
   if (mode === 'aim') {
@@ -130,7 +133,9 @@ export function commandForClick(mode: Mode, state: GameState, cell: Vec, button:
   if (mode.kind === 'title') return { kind: 'start' };
   if (mode.kind === 'tip') return { kind: button === 'skip' ? 'skip' : 'next' };
   if (mode.kind === 'ask') return { kind: button === 'confirm' ? 'confirm' : 'cancel' };
-  if (button === 'retry' || button === 'new' || button === 'help') return { kind: button };
+  if (button === 'retry' || button === 'new' || button === 'help' || button === 'reasons') {
+    return { kind: button };
+  }
   if (mode.kind === 'stop') {
     const pick = PICKS.find((p) => button === `pick-${p}`);
     return pick ? { kind: 'pick', pick } : null;
@@ -212,6 +217,8 @@ export function resolve(
     case 'help':
     case 'pick':
       return command;
+    case 'reasons':
+      return state.status === 'playing' ? command : null;
     case 'retry':
     case 'new': {
       if (mode.kind === 'ask' && mode.ask !== command.kind) return { kind: 'mode', mode: { kind: 'play' } };

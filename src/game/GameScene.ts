@@ -26,6 +26,7 @@ import {
   type Mode,
 } from './input';
 import { Panel } from './panel';
+import { afterTurn, FRESH_REASONS, readAutoReasons, saveAutoReasons, showsReasons, toggleReasons, type Reasons } from './reasons';
 import { COLORS, DENSITY } from './theme';
 import { TipOverlay } from './tips';
 import { StopOverlay } from './stop';
@@ -49,6 +50,7 @@ export class GameScene extends Phaser.Scene {
   private lesson!: GameState;
   private lessonSource: GameState | null = null;
   private coach: Coach = NEW_COACH;
+  private reasons: Reasons = FRESH_REASONS;
   private tipSince = 0;
   private best = 0;
   private previousBest = 0;
@@ -65,6 +67,7 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(COLORS.ground);
     this.cameras.main.setZoom(DENSITY).centerOn(WIDTH / 2, HEIGHT / 2);
     this.best = readBest(storage);
+    this.reasons = { open: false, auto: readAutoReasons(storage) };
     this.panel = new Panel(this);
     this.board = new Board(this, this.calm);
     this.end = new EndOverlay(this, this.calm);
@@ -104,6 +107,7 @@ export class GameScene extends Phaser.Scene {
   private openBlock(run: Run, mode: Mode): void {
     this.cameras.main.resetFX();
     this.heist = run;
+    this.reasons = { ...this.reasons, open: false };
     this.board.reset(this.state);
     this.enter(mode);
     this.render();
@@ -194,6 +198,10 @@ export class GameScene extends Phaser.Scene {
         return this.setCoach(COACH_DONE);
       case 'help':
         return this.setCoach(FULL_TOUR);
+      case 'reasons':
+        this.reasons = toggleReasons(this.reasons, this.state);
+        saveAutoReasons(storage, this.reasons.auto);
+        return this.render();
       case 'mode':
         this.enter(effect.mode);
         return this.render();
@@ -223,6 +231,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.heist = { ...this.heist, game: after };
+    this.reasons = afterTurn(this.reasons, before, after);
     this.enter({ kind: 'play' });
     const fresh = after.events.slice(before.events.length);
     if (!this.calm && fresh.some((e) => e.kind === 'camera_spotted' || e.kind === 'patrol_spotted' || e.kind === 'busted')) {
@@ -251,7 +260,7 @@ export class GameScene extends Phaser.Scene {
     const tip = this.mode.kind === 'tip' ? this.mode.tip : null;
     const shown = tip ? this.lesson : this.state;
     this.board.render(shown, this.mode);
-    this.panel.render(shown, this.heist, this.mode, this.hover);
+    this.panel.render(shown, this.heist, this.mode, this.hover, showsReasons(this.reasons, shown, this.mode));
     this.end.render(this.heist, !tip, this.previousBest, this.hover);
     this.stop.render(this.heist, !tip && runStatus(this.heist) === 'between', this.hover);
     this.tips.render(shown, tip, this.coach, this.hover);

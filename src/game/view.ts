@@ -51,6 +51,8 @@ export const contains = (r: Rect, at: Vec): boolean =>
 
 export const HEAT_AREA: Rect = { x: PANEL_X - 12, y: 246, width: PANEL_WIDTH + 24, height: 198 };
 
+export const SCANNER_AREA: Rect = { x: PANEL_X, y: 618, width: PANEL_WIDTH, height: 196 };
+
 export const cellCorner = (v: Vec): Vec => ({ x: BOARD_X + v.x * TILE, y: BOARD_Y + v.y * TILE });
 
 export const cellCenter = (v: Vec): Vec => add(cellCorner(v), { x: TILE / 2, y: TILE / 2 });
@@ -94,7 +96,8 @@ export function stopButtonAt(at: Vec, state: GameState): Button | null {
 }
 
 export function buttonAt(at: Vec, state: GameState): Button | null {
-  const shown: readonly ButtonRect[] = state.status === 'playing' ? PANEL_BUTTONS : endButtons(state.player);
+  const scanner: ButtonRect = { id: 'reasons', ...SCANNER_AREA };
+  const shown = state.status === 'playing' ? [...PANEL_BUTTONS, scanner] : endButtons(state.player);
   return [...shown, ...LINK_BUTTONS].find((b) => contains(b, at))?.id ?? null;
 }
 

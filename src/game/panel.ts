@@ -3,15 +3,16 @@ import { decoyResponder } from '../engine/engine';
 import type { Run } from '../engine/run';
 import type { GameState } from '../engine/types';
 import type { Drawing } from './art';
-import { dispatchNote, outcomeSignText, placeText, scannerLines, signText, smokeSignText, type SignText } from './copy';
+import { dispatchNote, outcomeSignText, placeText, REASONS_HINT, reasonsText, scannerLines, signText, smokeSignText, type SignText } from './copy';
 import type { Button, Mode } from './input';
+import { ReasonsTable } from './reasonsTable';
 import { COLORS, DENSITY, heavy, INK, scanner, sign } from './theme';
-import { crewDanger, heatPips, LINK_BUTTONS, PANEL_BUTTONS, panelButtons, PANEL_WIDTH, PANEL_X, previewFor, wayOut } from './view';
+import { crewDanger, heatPips, LINK_BUTTONS, PANEL_BUTTONS, panelButtons, PANEL_WIDTH, PANEL_X, previewFor, SCANNER_AREA, wayOut } from './view';
 
 const RIGHT = PANEL_X + PANEL_WIDTH;
 const HEAT_Y = 344;
 const HEAT_STEP = 98.5;
-const LOG_Y = 618;
+const LOG_Y = SCANNER_AREA.y;
 const LOG_LINES = 5;
 const ICONS: Record<(typeof PANEL_BUTTONS)[number]['id'], Drawing> = {
   smoke: 'smokeIcon',
@@ -34,6 +35,9 @@ export class Panel {
   private readonly pips: Text[] = [];
   private readonly buttons: { label: Text; icon: Phaser.GameObjects.Image; key: Text }[];
   private readonly log: Text[];
+  private readonly logTitle: Text;
+  private readonly hint: Text;
+  private readonly reasons: ReasonsTable;
 
   constructor(scene: Phaser.Scene) {
     const text = (x: number, y: number, style: Phaser.Types.GameObjects.Text.TextStyle, content = '') =>
@@ -53,13 +57,15 @@ export class Panel {
       label: text(b.x + b.width / 2, b.y + 113, sign(23, INK.white)).setOrigin(0.5),
       key: text(b.x + 23, b.y + 17, sign(18), KEYS[b.id]),
     }));
-    text(PANEL_X + 24, LOG_Y + 20, scanner(18, INK.white), 'POLICE SCANNER');
+    this.logTitle = text(PANEL_X + 24, LOG_Y + 20, scanner(18, INK.white), 'POLICE SCANNER');
+    this.hint = text(RIGHT - 24, LOG_Y + 20, scanner(18, INK.off), REASONS_HINT).setOrigin(1, 0);
+    this.reasons = new ReasonsTable(scene, this.g);
     this.log = Array.from({ length: LOG_LINES }, (_, i) => text(PANEL_X + 24, LOG_Y + 52 + i * 27, scanner(18)));
     for (const b of LINK_BUTTONS) text(b.x + b.width / 2, b.y + b.height / 2 + 3, sign(19), LINKS[b.id]).setOrigin(0.5);
     this.seed = text(RIGHT, 836, sign(19)).setOrigin(1, 0);
   }
 
-  render(s: GameState, run: Run, mode: Mode, hover: Button | null): void {
+  render(s: GameState, run: Run, mode: Mode, hover: Button | null, showReasons: boolean): void {
     const g = this.g;
     g.clear();
     this.drawSign(s, run, mode);
@@ -86,8 +92,14 @@ export class Panel {
       icon.setAlpha(lit ? 1 : 0.6);
     });
 
-    g.fillStyle(COLORS.ink).fillRoundedRect(PANEL_X, LOG_Y, PANEL_WIDTH, 196, 12);
-    const lines = scannerLines(s).reverse();
+    const box = SCANNER_AREA;
+    g.fillStyle(COLORS.ink).fillRoundedRect(box.x, box.y, box.width, box.height, 12);
+    if (hover === 'reasons') g.lineStyle(3, COLORS.paint).strokeRoundedRect(box.x + 5, box.y + 5, box.width - 10, box.height - 10, 9);
+    this.logTitle.setVisible(!showReasons);
+    this.hint.setVisible(!showReasons && s.status === 'playing' && s.decisions.length > 0);
+    if (showReasons) this.reasons.show(reasonsText(s));
+    else this.reasons.hide();
+    const lines = showReasons ? [] : scannerLines(s).reverse();
     this.log.forEach((text, i) => {
       const line = lines[i];
       text.setText(line ? `${String(line.turn).padStart(2, '0')}  ${line.text}` : '');

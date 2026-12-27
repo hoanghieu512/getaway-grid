@@ -2,7 +2,7 @@ import { HEAT_BY_CAMERA, HEAT_BY_PATROL, SCORE, scoreOf } from '../engine/engine
 import { BACKUP_ID } from '../engine/patrols';
 import { shortestPath } from '../engine/path';
 import { blockNumber, blockResults, BLOCKS_PER_RUN, runScore, runStatus, type StopPick, type Run } from '../engine/run';
-import type { BustCause, GameEvent, GameState, Vec } from '../engine/types';
+import type { BustCause, Decision, GameEvent, GameState, ResponseKind, Vec } from '../engine/types';
 import { INK } from './theme';
 
 
@@ -110,6 +110,59 @@ export function scannerLines(state: GameState): ScannerLine[] {
         return line(bustLine(e), INK.alert);
     }
   });
+}
+
+export const NO_REASONS_YET = 'The police have not answered yet.';
+export const REASONS_HINT = 'X: why?';
+
+const ANSWER_LABEL: Record<ResponseKind, string> = {
+  roadblock: 'Close an exit',
+  sweep: 'Search',
+  backup: 'Call backup',
+};
+
+const CLOSE_EXIT_RANGE = 8;
+const REASON_LINES = 2;
+
+export interface ReasonsText {
+  title: string;
+  rows: string[];
+  marks: { heading: string; cells: { text: string; chosen: boolean }[] }[];
+  lines: string[];
+}
+
+function whyChosen(state: GameState, d: Decision): string {
+  const facts = d.options.find((o) => o.kind === d.chosen)?.facts;
+  const distance = facts?.distance ?? 0;
+  switch (d.chosen) {
+    case 'roadblock': {
+      if (d.hasLoot) return 'package gone, so guard the exits';
+      const exit = `the ${exitSide(state, facts!.at!)} exit`;
+      if (distance >= CLOSE_EXIT_RANGE) return `${exit} was still open`;
+      return `${exit} was ${distance} ${distance === 1 ? 'cell' : 'cells'} away`;
+    }
+    case 'sweep':
+      return `${copName(facts!.by!)} was ${distance} ${distance === 1 ? 'step' : 'steps'} from you`;
+    case 'backup':
+      return `heat is ${d.heat}, so send more cops`;
+    case null:
+      return 'they had no answer left';
+  }
+}
+
+export function reasonsText(state: GameState): ReasonsText | null {
+  const last = state.decisions.at(-1);
+  if (!last) return null;
+  const decisions = state.decisions.filter((d) => d.turn === last.turn);
+  return {
+    title: decisions.length > 2 ? 'WHY THEY DID IT' : 'WHY THE POLICE DID THAT',
+    rows: last.options.map((o) => ANSWER_LABEL[o.kind]),
+    marks: decisions.map((d) => ({
+      heading: `HEAT ${d.mark}`,
+      cells: d.options.map((o) => ({ text: String(o.score ?? '-'), chosen: o.kind === d.chosen })),
+    })),
+    lines: decisions.slice(-REASON_LINES).map((d) => `Heat ${d.mark}: ${whyChosen(state, d)}`),
+  };
 }
 
 export interface SignText {
