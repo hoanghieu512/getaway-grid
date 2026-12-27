@@ -123,7 +123,7 @@ describe('random action sequences', () => {
       'backup on a detour',
     ];
     expect(wanted.filter((what) => !met.has(what))).toEqual([]);
-  }, 30000);
+  });
 
   it('gives the same run for the same seed and actions', () => {
     for (let seed = 1; seed <= 30; seed++) {

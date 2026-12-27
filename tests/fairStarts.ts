@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, step } from '../src/engine/engine';
 import { DIRS } from '../src/engine/geometry';
-import { solve } from '../src/engine/solver';
+import { solveClean } from '../src/engine/solver';
 import type { GameState, Vec } from '../src/engine/types';
 import { move, wait } from './helpers';
 
@@ -45,7 +45,7 @@ export function describeFairStarts(loot: Vec, fairCount: number, half: 0 | 1): v
       const checked = fair.filter((_, i) => i % 2 === half);
       expect(checked).toHaveLength(fairCount / 2);
       const failed = checked.filter((start) => {
-        const plan = solve(start);
+        const plan = solveClean(start);
         if (plan === null || plan.some((a) => a.kind !== 'move' && a.kind !== 'wait')) return true;
         return plan.reduce(step, start).status !== 'escaped';
       });
@@ -53,6 +53,6 @@ export function describeFairStarts(loot: Vec, fairCount: number, half: 0 | 1): v
         count: 0,
         examples: [],
       });
-    }, 30000);
+    });
   });
 }
