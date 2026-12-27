@@ -31,6 +31,7 @@ Controls:
 - With smoke or a decoy in hand, `Esc` puts it back and Space does nothing.
 - `1`, `2` and `3` pick between blocks.
 - `R` restarts the run from its first block, `N` starts a new one. Both ask first in the middle of a run.
+- `X` or a click on the Police Scanner shows why the police gave their last answer. It costs no turn.
 - `H` replays the tips, even after a run. `R`, `N` and `H` have buttons too.
 
 The browser remembers your best run score and shows it on the title screen and at the end of a run.
@@ -61,13 +62,13 @@ npm run build     # static build in dist/
 
 Every generated block is proven winnable before you see it: a solver finds a way out at heat 0, without tools, that is longer than the shortest walk. The [balance report](docs/balance-report.md) shows the result over 1,000 seeds, and how two simple bots do on them.
 
-The police are not random. Each time your heat passes a mark, the police director scores its three answers and takes the best one, so the same moves on the same seed always meet the same police.
+The police are not random. Each time your heat passes a mark, the police director scores its three answers and takes the best one. The game shows you those scores and the reason on the turn it happens. The same moves on the same seed always meet the same police.
 
 - `src/engine/`: pure TypeScript rules (no Phaser): seeded setup, turn resolution, vision, police director, BFS solver, block generator, three-block run (`run.ts`).
 - `src/game/`: Phaser scene that renders state and sends actions. `art.ts` holds every drawing as SVG, `copy.ts` every sentence about a run, `tutorial.ts` when each tip appears and what it lights up.
 - `tests/`: Vitest tests.
 - `scripts/`: bots and the balance report.
-- Design documents: [game design](docs/superpowers/specs/2026-12-22-getaway-grid-design.md), [police, smoke and decoy rules](docs/superpowers/specs/2026-12-23-d2-rules.md), [three-block run](docs/superpowers/specs/2026-12-26-three-block-run.md).
+- Design documents: [game design](docs/superpowers/specs/2026-12-22-getaway-grid-design.md), [police, smoke and decoy rules](docs/superpowers/specs/2026-12-23-d2-rules.md), [three-block run](docs/superpowers/specs/2026-12-26-three-block-run.md), [police reasons](docs/superpowers/specs/2026-12-27-police-reasons.md).
 
 ## Credits
 
