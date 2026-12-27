@@ -134,7 +134,7 @@ describe('resolve', () => {
       expect(resolve(play, running, { kind })).toEqual({ kind: 'mode', mode: ask });
       expect(resolve(ask, running, { kind })).toEqual({ kind });
       expect(resolve(ask, running, { kind: 'confirm' })).toEqual({ kind });
-      expect(resolve(ask, running, { kind: other })).toEqual({ kind: 'mode', mode: { kind: 'ask', ask: other } });
+      expect(resolve(ask, running, { kind: other })).toEqual({ kind: 'mode', mode: play });
       expect(resolve(ask, running, { kind: 'cancel' })).toEqual({ kind: 'mode', mode: play });
       expect(resolve(play, state, { kind })).toEqual({ kind });
       expect(resolve(play, { ...running, status: 'busted' }, { kind })).toEqual({ kind });
@@ -369,6 +369,10 @@ describe('chooseSeed', () => {
   it('keeps random seeds between 1 and 99999', () => {
     expect(randomSeed(() => 0)).toBe(1);
     expect(randomSeed(() => 0.999999999)).toBe(99999);
+  });
+
+  it('never draws the training seed', () => {
+    expect(randomSeed(() => 504.5 / 99999)).toBe(506);
   });
 });
 

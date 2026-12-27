@@ -94,7 +94,11 @@ export class GameScene extends Phaser.Scene {
     this.openBlock(beginRun(seed), mode);
     const url = new URL(window.location.href);
     url.searchParams.set('seed', String(seed));
-    window.history.replaceState(null, '', url);
+    try {
+      window.history.replaceState(null, '', url);
+    } catch {
+      return;
+    }
   }
 
   private openBlock(run: Run, mode: Mode): void {
@@ -144,6 +148,7 @@ export class GameScene extends Phaser.Scene {
     const tip = mode.kind === 'play' ? dueTip(this.state, this.coach) : null;
     const resting: Mode = mode.kind === 'play' && runStatus(this.heist) === 'between' ? { kind: 'stop' } : mode;
     this.mode = tip ? { kind: 'tip', tip } : resting;
+    if (this.mode.kind === 'tip' || this.mode.kind === 'ask') this.board.clearPopup();
     if (tip) {
       this.tipSince = this.time.now;
       if (this.lessonSource !== this.state) this.lesson = lessonState(this.state);
@@ -250,7 +255,7 @@ export class GameScene extends Phaser.Scene {
     this.end.render(this.heist, !tip, this.previousBest, this.hover);
     this.stop.render(this.heist, !tip && runStatus(this.heist) === 'between', this.hover);
     this.tips.render(shown, tip, this.coach, this.hover);
-    this.ask.render(this.mode, this.hover);
+    this.ask.render(this.mode, runStatus(this.heist) === 'between', this.hover);
     this.title.setVisible(this.mode.kind === 'title');
   }
 }

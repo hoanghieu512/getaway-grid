@@ -111,8 +111,12 @@ describe('what tips show', () => {
     const state = { ...createGame(1), maxHeat: 7, dispatchThresholds: [3] };
     expect(tipText(state, 'heat')).toEqual({
       title: 'Heat 7 ends the run',
-      body: 'Each sighting adds heat, and heat follows you to the next block.\n\nAt 3 police close an exit, search or call backup. With the package, they close the exit nearest you if another stays open.',
+      body: 'Each sighting adds heat, and heat follows you to the next block.\n\nHeat 3: police close an exit, search or call backup. Once you have the package, they close your nearest exit if they can.',
     });
+    const heat = (changes: Partial<GameState>) => tipText({ ...createGame(1), ...changes }, 'heat').body;
+    expect(heat({ heat: 3, hasLoot: true })).toBe(heat({}));
+    const exits = createGame(1).exits.map((e, i) => ({ ...e, blocked: i > 0 }));
+    expect(heat({ exits })).toMatch(/Heat 2, 3, 4: police search or call backup\.$/);
   });
 
   it('lights only the exits that are still open', () => {

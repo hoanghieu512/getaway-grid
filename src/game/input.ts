@@ -214,8 +214,8 @@ export function resolve(
       return command;
     case 'retry':
     case 'new': {
-      const confirmed = mode.kind === 'ask' && mode.ask === command.kind;
-      if (confirmed || !underway) return command;
+      if (mode.kind === 'ask' && mode.ask !== command.kind) return { kind: 'mode', mode: { kind: 'play' } };
+      if (mode.kind === 'ask' || !underway) return command;
       return { kind: 'mode', mode: { kind: 'ask', ask: command.kind } };
     }
     case 'start':
@@ -244,7 +244,8 @@ const FINISHED_KEY = 'getaway-grid:finished';
 const COACHED_KEY = 'getaway-grid:coached';
 
 export function randomSeed(random: () => number): number {
-  return 1 + Math.floor(random() * 99999);
+  const seed = 1 + Math.floor(random() * 99999);
+  return seed === TRAINING_SEED ? seed + 1 : seed;
 }
 
 export function chooseSeed(search: string, finishedBefore: boolean, random: () => number): number {

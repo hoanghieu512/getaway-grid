@@ -17,7 +17,7 @@ import {
 import { MAX_SEED } from '../src/engine/rng';
 import { solveClean } from '../src/engine/solver';
 import type { GameState } from '../src/engine/types';
-import { placeText, runEndText, scannerLines, stopText } from '../src/game/copy';
+import { outcomeSignText, placeText, runEndText, scannerLines, stopText } from '../src/game/copy';
 import { cameraAt, at, wait } from './helpers';
 
 const clear = (run: Run, changes: Partial<GameState> = {}): Run => ({
@@ -43,6 +43,14 @@ describe('blocks of a run', () => {
       expect(new Set(seeds).size).toBe(3);
     }
     expect(beginRun(TRAINING_SEED).game.block).toBe('Harbor Block');
+  });
+
+  it('never leads from another seed into the training block', () => {
+    for (let seed = 1; seed <= 99999; seed++) {
+      if (blockSeeds(seed).slice(1).includes(TRAINING_SEED)) expect.fail(`seed ${seed}`);
+    }
+    expect(blockSeeds(11861)).toEqual([11861, 5524, expect.any(Number)]);
+    expect(blockSeeds(73750)).toEqual([73750, 14663, expect.any(Number)]);
   });
 
   it('draws other later blocks for another seed', () => {
@@ -153,6 +161,21 @@ describe('run in progress', () => {
     expect(isUnderway(clear(start))).toBe(true);
     expect(isUnderway(pickNext(clear(start), 'smoke'))).toBe(true);
     expect(isUnderway(bust(start))).toBe(false);
+  });
+
+  it('turns the sign from directions to the outcome once the block is over', () => {
+    const start = beginRun(1);
+    const last = pickNext(clear(pickNext(clear(start), 'smoke')), 'smoke');
+    const lines = [start, clear(start), bust(start), clear(last)].map((run) => {
+      const text = outcomeSignText(run);
+      return text && [text.first.left, text.second];
+    });
+    expect(lines).toEqual([
+      null,
+      ['Block 1 cleared', 'Pick one to go on'],
+      ['Busted', 'R restarts, N starts a new run'],
+      ['You got away', 'R restarts, N starts a new run'],
+    ]);
   });
 
   it('says where the run is and what each pick changes', () => {

@@ -6,7 +6,7 @@ import type { BustCause, GameEvent, GameState, Vec } from '../engine/types';
 import { INK } from './theme';
 
 
-export const copName = (id: string): string => (id === BACKUP_ID ? 'Backup cop' : id.replace('Unit', 'Cop'));
+export const copName = (id: string): string => (id === BACKUP_ID ? 'Cop B' : id.replace('Unit', 'Cop'));
 
 export const copPlate = (id: string): string => (id === BACKUP_ID ? 'B' : id.replace('Unit ', ''));
 
@@ -16,11 +16,14 @@ export function exitSide(state: GameState, at: Vec): string {
   return at.x === 0 ? 'left' : 'right';
 }
 
-const orList = (words: readonly string[]): string =>
-  words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`;
+const joinList = (words: readonly string[], last: 'and' | 'or'): string =>
+  words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} ${last} ${words.at(-1)}`;
 
 export const openExits = (state: GameState): string =>
-  orList(state.exits.filter((e) => !e.blocked).map((e) => exitSide(state, e.pos)));
+  joinList(
+    state.exits.filter((e) => !e.blocked).map((e) => exitSide(state, e.pos)),
+    'or',
+  );
 
 export function lastSightings(state: GameState): string[] {
   const end = state.events.at(-1);
@@ -40,11 +43,13 @@ const BUST_ADVICE: Record<BustCause, string> = {
 function bustCause(state: GameState): string {
   const end = state.events.at(-1)!;
   if (end.cause !== 'heat') return bustLine(end);
-  const names = lastSightings(state).map((id, i) => {
-    if (!state.cameras.some((c) => c.id === id)) return copName(id);
-    return i === 0 ? 'A camera' : 'a camera';
-  });
-  return `${names.join(' and ')} saw you: heat ${state.maxHeat} of ${state.maxHeat}.`;
+  const seenBy = lastSightings(state);
+  const isCamera = (id: string) => state.cameras.some((c) => c.id === id);
+  const cameras = seenBy.filter(isCamera).length;
+  const names = seenBy.filter((id) => !isCamera(id)).map(copName);
+  if (cameras > 0) names.push(cameras === 1 ? 'a camera' : cameras === 2 ? 'two cameras' : `${cameras} cameras`);
+  const who = joinList(names, 'and');
+  return `${who.charAt(0).toUpperCase()}${who.slice(1)} saw you: heat ${state.maxHeat} of ${state.maxHeat}.`;
 }
 
 function bustLine(e: GameEvent): string {
@@ -53,7 +58,7 @@ function bustLine(e: GameEvent): string {
     case 'ran_into':
       return `You drove into ${cop}.`;
     case 'stepped_into':
-      return `You drove into ${cop}'s next step.`;
+      return `You drove into ${cop}'s path.`;
     case 'caught':
       return `${cop} caught you.`;
     default:
@@ -162,23 +167,32 @@ export function signText(
 }
 
 export function dispatchNote(state: GameState): string {
-  const thresholds = state.dispatchThresholds;
-  if (thresholds.length === 0) return '';
-  const levels = [thresholds.slice(0, -1).join(', '), thresholds.at(-1)].filter(Boolean).join(' and ');
+  if (state.status !== 'playing') return '';
+  const ahead = state.dispatchThresholds.filter((t) => t > state.heat);
+  if (ahead.length === 0) return state.heat === state.maxHeat - 1 ? 'The next sighting ends the run.' : '';
   const canClose = state.exits.filter((e) => !e.blocked).length > 1;
-  const closing = state.hasLoot ? 'close your nearest exit, if they can' : 'close an exit, search or call backup';
+  const closing = state.hasLoot ? 'close your nearest exit if they can' : 'close an exit, search or call backup';
   const answer = canClose ? closing : 'search or call backup';
-  return `At ${levels} police ${answer}.`;
+  return `Heat ${ahead.join(', ')}: police ${answer}.`;
 }
 
 export function blockedText(state: GameState, target: Vec): string {
   return state.exits.some((e) => e.blocked && e.pos.x === target.x && e.pos.y === target.y) ? 'Closed' : 'Blocked';
 }
 
-export function askText(ask: 'retry' | 'new'): { title: string; body: string; confirm: string } {
+export interface AskText {
+  title: string;
+  body: string;
+  confirm: string;
+  cancel: string;
+}
+
+export function askText(ask: 'retry' | 'new', betweenBlocks: boolean): AskText {
+  const back = betweenBlocks ? 'Esc goes back.' : 'Esc keeps driving.';
+  const cancel = betweenBlocks ? 'Go back' : 'Keep driving';
   return ask === 'retry'
-    ? { title: 'Start the run over?', body: 'Press R or Enter to retry. Any other key keeps driving.', confirm: 'Retry' }
-    : { title: 'Leave for a new run?', body: 'Press N or Enter to leave. Any other key keeps driving.', confirm: 'New run' };
+    ? { title: 'Restart from block 1?', body: `Press R or Enter to restart. ${back}`, confirm: 'Restart', cancel }
+    : { title: 'Start a new run?', body: `Press N or Enter to start. ${back}`, confirm: 'New run', cancel };
 }
 
 export interface EndText {
@@ -207,6 +221,20 @@ export function endText(state: GameState): EndText | null {
 }
 
 export const placeText = (run: Run): string => `Block ${blockNumber(run)} of ${BLOCKS_PER_RUN}`;
+
+export function outcomeSignText(run: Run): SignText | null {
+  const line = (left: string, second: string): SignText => ({ first: { left, right: '' }, second, urgent: false });
+  switch (runStatus(run)) {
+    case 'playing':
+      return null;
+    case 'between':
+      return line(`Block ${blockNumber(run)} cleared`, 'Pick one to go on');
+    case 'won':
+      return line('You got away', 'R restarts, N starts a new run');
+    case 'lost':
+      return line('Busted', 'R restarts, N starts a new run');
+  }
+}
 
 export interface StopText {
   title: string;

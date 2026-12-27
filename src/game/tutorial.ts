@@ -76,7 +76,11 @@ export function tipText(state: GameState, id: TipId): { title: string; body: str
         body: 'They show where cops and cameras look after your next move.\n\nMove into one, or stay in one, and you are seen.\n\nA camera adds 1 heat, a cop adds 2.',
       };
     case 'heat': {
-      const answers = `${dispatchNote({ ...state, hasLoot: false })} With the package, they close the exit nearest you if another stays open.`;
+      const canClose = state.exits.filter((e) => !e.blocked).length > 1;
+      const answers = [
+        dispatchNote({ ...state, heat: 0, hasLoot: false }),
+        ...(canClose ? ['Once you have the package, they close your nearest exit if they can.'] : []),
+      ].join(' ');
       return {
         title: `Heat ${state.maxHeat} ends the run`,
         body: `Each sighting adds heat, and heat follows you to the next block.\n\n${answers}`,
@@ -85,7 +89,7 @@ export function tipText(state: GameState, id: TipId): { title: string; body: str
     case 'tools':
       return {
         title: 'In trouble?',
-        body: 'Smoke hides the cells around you for 3 turns, counting this one. It stays where you drop it.\n\nDecoy lures the cop nearest the cell you pick. It can still see you.\n\nEach uses your turn. What you save goes with you to the next block.',
+        body: 'Smoke hides your cell and the ones beside it for 3 turns, counting this one. It stays put, and cops can still drive through it.\n\nDecoy lures the cop nearest the cell you pick. It can still see you.\n\nEach uses your turn. What you save goes with you to the next block.',
       };
     case 'exits':
       return {
@@ -116,7 +120,7 @@ export function tipHoles(state: GameState, id: TipId): Rect[] {
   }
 }
 
-const CARD_HEIGHT: Record<TipId, number> = { goal: 380, cops: 380, watched: 440, heat: 440, tools: 490, exits: 440 };
+const CARD_HEIGHT: Record<TipId, number> = { goal: 380, cops: 380, watched: 440, heat: 440, tools: 540, exits: 440 };
 
 export function tipCard(id: TipId): Rect {
   const onBoard = id === 'heat' || id === 'tools';

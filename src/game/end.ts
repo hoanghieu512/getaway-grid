@@ -5,8 +5,9 @@ import type { Button } from './input';
 import { COLORS, heavy, INK, sign } from './theme';
 import { endButtons, endPanel } from './view';
 
-const LABELS = { retry: 'Retry', new: 'New run' };
+const LABELS = { retry: 'Restart', new: 'New run' };
 const DELAY_MS = 260;
+const CAUSE_MARGIN = 40;
 
 export class EndOverlay {
   private readonly root: Phaser.GameObjects.Container;
@@ -55,6 +56,7 @@ export class EndOverlay {
     else g.fillStyle(COLORS.paint).fillRoundedRect(x + 20, y + 20, width - 40, height - 40, 10);
     this.title.setPosition(middle, y + 58).setText(text.title).setColor(ink);
     this.cause.setPosition(middle, y + 105).setText(text.cause).setColor(ink);
+    this.cause.setScale(Math.min(1, (width - 2 * CAUSE_MARGIN) / this.cause.width));
     this.score.setPosition(middle, y + 137).setText(text.detail).setColor(ink);
     text.scores.forEach((entry, i) => {
       const { label, score } = this.scores[i]!;
