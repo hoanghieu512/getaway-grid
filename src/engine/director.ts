@@ -60,8 +60,10 @@ function reachesExit(tiles: readonly (readonly Tile[])[], from: Vec, exit: Vec):
 function roadblock(state: GameState, seen: Vec): Response {
   const open = state.exits.filter((e) => !e.blocked);
   const walkers = state.hasLoot ? [state.player] : [state.player, state.loot];
-  const sealable = open.filter((e) =>
-    open.some((other) => other !== e && walkers.every((from) => reachesExit(state.tiles, from, other.pos))),
+  const sealable = open.filter(
+    (e) =>
+      !eq(e.pos, state.player) &&
+      open.some((other) => other !== e && walkers.every((from) => reachesExit(state.tiles, from, other.pos))),
   );
   // The sort is stable, so equal distances keep map order.
   const target = sealable.sort((a, b) => manhattan(a.pos, seen) - manhattan(b.pos, seen))[0];

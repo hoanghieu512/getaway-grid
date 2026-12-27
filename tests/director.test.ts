@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { dispatch } from '../src/engine/director';
 import { createGame, previewThreats, step } from '../src/engine/engine';
 import { BLOCK_01 } from '../src/engine/levels';
+import { startRun } from '../src/engine/generator';
 import { planDetour } from '../src/engine/patrols';
 import type { Decision, GameState, Patrol, ResponseKind, Vec } from '../src/engine/types';
 import { patrolFacing } from '../src/engine/vision';
-import { at, cameraAt, levelOf, move, patrolOn, quiet, wait } from './helpers';
+import { at, cameraAt, levelOf, move, patrolOn, quiet, replay, wait } from './helpers';
 
 interface Setup {
   crew?: Vec;
@@ -122,6 +123,19 @@ describe('roadblock', () => {
     const base = quiet(levelOf('E.S.E.L'));
     expect(sealed(decide({ base, crew: at(2, 0), seen: at(3, 0) }))).toEqual(['E1']);
     expect(sealed(decide({ base, crew: at(2, 0), seen: at(3, 0), hasLoot: true }))).toEqual(['E2']);
+  });
+
+  it('never seals the exit the crew stands on', () => {
+    const parked = replay(startRun(7), 'LULLU.');
+    expect(parked.player).toEqual(at(5, 0));
+    expect(parked.exits.filter((e) => e.blocked).map((e) => e.pos)).toEqual([at(0, 5)]);
+  });
+
+  it('is unavailable when only the exit under the crew could be sealed', () => {
+    const base = quiet(levelOf('..S.L.E.E'));
+    const s = decide({ base, crew: at(8, 0), seen: at(8, 0) });
+    expect(option(s.decisions[0]!, 'roadblock').score).toBeNull();
+    expect(sealed(s)).toEqual([]);
   });
 
   it('is unavailable with a single open exit', () => {
