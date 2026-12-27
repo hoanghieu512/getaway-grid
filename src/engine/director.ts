@@ -2,14 +2,14 @@ import { logEvent } from './events';
 import { add, DELTA, DIRS, eq, key, manhattan } from './geometry';
 import { shortestPath } from './path';
 import { BACKUP_ID, planDetour } from './patrols';
-import type { GameState, ResponseKind, Tile, Vec } from './types';
+import type { GameState, OptionFacts, ResponseKind, Tile, Vec } from './types';
 
 const BACKUP_RANGE = 3;
 const BACKUP_MIN_STEPS = 4;
 
 type Response =
-  | { kind: ResponseKind; score: number; reason: string; apply: () => void }
-  | { kind: ResponseKind; score: null; reason: string };
+  | { kind: ResponseKind; score: number; reason: string; facts: OptionFacts; apply: () => void }
+  | { kind: ResponseKind; score: null; reason: string; facts: null };
 
 /**
  * Police director: a deterministic rule set that reads heat and the last
@@ -21,6 +21,7 @@ type Response =
 export function dispatch(state: GameState): void {
   const thresholds = state.dispatchThresholds;
   while (state.dispatchLevel < thresholds.length && state.heat >= thresholds[state.dispatchLevel]!) {
+    const mark = thresholds[state.dispatchLevel]!;
     state.dispatchLevel++;
     const seen = state.lastSeen;
     if (!seen) continue;
@@ -36,8 +37,10 @@ export function dispatch(state: GameState): void {
       {
         turn: state.turn,
         heat: state.heat,
+        mark,
+        hasLoot: state.hasLoot,
         lastSeen: seen,
-        options: responses.map(({ kind, score, reason }) => ({ kind, score, reason })),
+        options: responses.map(({ kind, score, reason, facts }) => ({ kind, score, reason, facts })),
         chosen: best?.kind ?? null,
       },
     ];
@@ -72,13 +75,14 @@ function roadblock(state: GameState, seen: Vec): Response {
     (a, b) => drive(a.pos) - drive(b.pos) || manhattan(a.pos, seen) - manhattan(b.pos, seen),
   )[0];
   if (!target) {
-    return { kind: 'roadblock', score: null, reason: 'No exit can be sealed while another stays reachable on foot.' };
+    return { kind: 'roadblock', score: null, reason: 'No exit can be sealed while another stays reachable on foot.', facts: null };
   }
   const distance = manhattan(target.pos, seen);
   return {
     kind: 'roadblock',
     score: (state.hasLoot ? 60 : 30) + 5 * Math.max(0, 8 - distance),
     reason: `Exit ${target.id} is ${distance} cells from the last sighting, ${lootText(state)}.`,
+    facts: { at: target.pos, distance },
     apply: () => {
       state.exits = state.exits.map((e) => (e === target ? { ...e, blocked: true } : e));
       logEvent(state, {
@@ -98,12 +102,13 @@ function sweep(state: GameState, seen: Vec): Response {
     const plan = planDetour(state.tiles, p, seen);
     if (plan && (best === null || plan.steps < best.steps)) best = { index, id: p.id, ...plan };
   }
-  if (!best) return { kind: 'sweep', score: null, reason: 'No free patrol can reach the last sighting.' };
+  if (!best) return { kind: 'sweep', score: null, reason: 'No free patrol can reach the last sighting.', facts: null };
   const { index, id, steps, cells } = best;
   return {
     kind: 'sweep',
     score: (state.hasLoot ? 35 : 50) - 3 * steps,
     reason: `${id} is ${steps} steps from the last sighting, ${lootText(state)}.`,
+    facts: { by: id, distance: steps },
     apply: () => {
       state.patrols = state.patrols.map((p, i) => (i === index ? { ...p, detour: cells } : p));
       logEvent(state, { kind: 'sweep', at: seen, by: id, text: `${id} sweeps ${key(seen)}.` });
@@ -132,19 +137,20 @@ function backupSpawn(state: GameState): Vec | null {
 }
 
 function backup(state: GameState, seen: Vec): Response {
-  if (state.backupUsed) return { kind: 'backup', score: null, reason: 'Backup already used in this block.' };
+  if (state.backupUsed) return { kind: 'backup', score: null, reason: 'Backup already used in this block.', facts: null };
   const spawn = backupSpawn(state);
   if (!spawn) {
-    return { kind: 'backup', score: null, reason: `No spawn cell at least ${BACKUP_MIN_STEPS} steps from the crew.` };
+    return { kind: 'backup', score: null, reason: `No spawn cell at least ${BACKUP_MIN_STEPS} steps from the crew.`, facts: null };
   }
   const route = shortestPath(state.tiles, spawn, seen, spawn);
   if (!route || route.length === 0) {
-    return { kind: 'backup', score: null, reason: `No legal route from ${key(spawn)} to the last sighting.` };
+    return { kind: 'backup', score: null, reason: `No legal route from ${key(spawn)} to the last sighting.`, facts: null };
   }
   return {
     kind: 'backup',
     score: 10 + 10 * state.heat,
     reason: `Backup can enter at ${key(spawn)}, heat ${state.heat}.`,
+    facts: { at: spawn },
     apply: () => {
       const out = [spawn, ...route];
       state.backupUsed = true;

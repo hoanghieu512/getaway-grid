@@ -44,13 +44,28 @@ export interface SmokeCloud {
 
 export type ResponseKind = 'roadblock' | 'sweep' | 'backup';
 
+export interface OptionFacts {
+  readonly at?: Vec;
+  readonly by?: string;
+  readonly distance?: number;
+}
+
+export interface DecisionOption {
+  readonly kind: ResponseKind;
+  readonly score: number | null;
+  readonly reason: string;
+  readonly facts: OptionFacts | null;
+}
+
 /** One police director decision, kept with every score for the X-Ray HUD. */
 export interface Decision {
   readonly turn: number;
   readonly heat: number;
+  readonly mark: number;
+  readonly hasLoot: boolean;
   readonly lastSeen: Vec;
   /** A null score means the response was unavailable. */
-  readonly options: readonly { readonly kind: ResponseKind; readonly score: number | null; readonly reason: string }[];
+  readonly options: readonly DecisionOption[];
   readonly chosen: ResponseKind | null;
 }
 
