@@ -68,6 +68,25 @@ describe('blocks of a run', () => {
     expect(run.game.seed).toBe(third);
   });
 
+  it('never uses the same block name twice in a run, and keeps the first one', () => {
+    const names = (seed: number) => {
+      const first = beginRun(seed);
+      const second = pickNext(clear(first), 'smoke');
+      const third = pickNext(clear(second), 'decoy');
+      return [first, second, third].map((run) => run.game.block);
+    };
+    for (let seed = 28000; seed < 28040; seed++) {
+      expect(new Set(names(seed)).size, `seed ${seed}`).toBe(3);
+      expect(names(seed)[0]).toBe(startRun(seed).block);
+    }
+    expect(names(28007)).toEqual(names(28007));
+    expect(names(28007)[1]).toBe('Viaduct Block');
+    const third = pickNext(clear(pickNext(clear(beginRun(28007)), 'smoke')), 'smoke').game;
+    expect(third.block).toBe('Canal Block');
+    expect(scannerLines(third)[0]!.text).toBe('You entered Canal Block.');
+    expect(third.events[0]!.text).not.toContain('Viaduct');
+  });
+
   it.each([1, 53, TRAINING_SEED, MAX_SEED])('can be won from seed %i at heat 4 without tools', (seed) => {
     let run = beginRun(seed);
     for (let block = 1; block <= 3; block++) {

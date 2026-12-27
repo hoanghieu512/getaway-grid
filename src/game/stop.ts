@@ -3,11 +3,11 @@ import { canPick, PICKS, type StopPick, type Run } from '../engine/run';
 import type { Drawing } from './art';
 import { stopText } from './copy';
 import type { Button } from './input';
-import { COLORS, DENSITY, heavy, INK, sign } from './theme';
+import { COLORS, DENSITY, heavy, INK, sign, type Motion } from './theme';
 import { endPanel, pickButtons } from './view';
 
 const DELAY_MS = 260;
-const ICONS: Record<StopPick, Drawing> = { cool: 'clockIcon', smoke: 'smokeIcon', decoy: 'hornIcon' };
+const ICONS: Record<StopPick, Drawing> = { cool: 'coolIcon', smoke: 'smokeIcon', decoy: 'hornIcon' };
 
 export class StopOverlay {
   private readonly root: Phaser.GameObjects.Container;
@@ -24,7 +24,7 @@ export class StopOverlay {
 
   constructor(
     private readonly scene: Phaser.Scene,
-    private readonly calm: boolean,
+    private readonly motion: Motion,
   ) {
     const line = (style: Phaser.Types.GameObjects.Text.TextStyle, content = '') =>
       scene.add.text(0, 0, content, style).setOrigin(0.5);
@@ -76,7 +76,7 @@ export class StopOverlay {
       change.setPosition(center, b.y + 114).setText(text.picks[b.pick].change).setAlpha(open ? 1 : 0.85);
     });
     if (this.root.visible) return;
-    this.root.setVisible(true).setAlpha(this.calm ? 1 : 0);
-    if (!this.calm) this.scene.tweens.add({ targets: this.root, alpha: 1, delay: DELAY_MS, duration: 180 });
+    this.root.setVisible(true).setAlpha(this.motion.matches ? 1 : 0);
+    if (!this.motion.matches) this.scene.tweens.add({ targets: this.root, alpha: 1, delay: DELAY_MS, duration: 180 });
   }
 }

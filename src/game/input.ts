@@ -17,7 +17,7 @@ export type Mode =
 
 export type Tool = 'smoke' | 'decoy';
 
-export type Button = Tool | 'wait' | 'retry' | 'new' | 'help' | 'skip' | 'next' | 'confirm' | 'cancel' | 'reasons' | `pick-${StopPick}`;
+export type Button = Tool | 'wait' | 'retry' | 'new' | 'help' | 'skip' | 'next' | 'back' | 'confirm' | 'cancel' | 'reasons' | `pick-${StopPick}`;
 
 export type Command =
   | { kind: 'act'; action: Action }
@@ -25,8 +25,11 @@ export type Command =
   | { kind: 'new' }
   | { kind: 'start' }
   | { kind: 'next' }
+  | { kind: 'back' }
+  | { kind: 'steer'; dir: Dir; clicked?: true }
   | { kind: 'skip' }
   | { kind: 'help' }
+  | { kind: 'far'; cell: Vec }
   | { kind: 'tool'; tool: Tool }
   | { kind: 'pick'; pick: StopPick }
   | { kind: 'cursor'; dir: Dir }
@@ -41,8 +44,11 @@ export type Effect =
   | { kind: 'retry' }
   | { kind: 'new' }
   | { kind: 'next' }
+  | { kind: 'back' }
+  | { kind: 'steer'; dir: Dir; clicked?: true }
   | { kind: 'skip' }
   | { kind: 'help' }
+  | { kind: 'far'; cell: Vec }
   | { kind: 'pick'; pick: StopPick }
   | { kind: 'reasons' }
   | { kind: 'reject' };
@@ -84,12 +90,15 @@ export function commandForKey(
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return null;
   if (mode === 'title') return MODIFIER_KEYS.has(e.key) ? null : { kind: 'start' };
 
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  const dir = KEY_TO_DIR[k];
+
   if (mode === 'tip') {
     if (MODIFIER_KEYS.has(e.key)) return null;
-    return { kind: e.key === 'Escape' ? 'skip' : 'next' };
+    if (dir) return { kind: 'steer', dir };
+    return { kind: k === 'Escape' ? 'skip' : 'next' };
   }
 
-  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (k === 'r') return { kind: 'retry' };
   if (k === 'n') return { kind: 'new' };
   if (mode === 'ask') {
@@ -98,7 +107,6 @@ export function commandForKey(
   }
   if (k === 'h') return { kind: 'help' };
   if (k === 'x' && mode !== 'stop') return { kind: 'reasons' };
-  const dir = KEY_TO_DIR[k];
 
   if (mode === 'aim') {
     if (k === 'Enter' || k === '2') return { kind: 'confirm' };
@@ -118,6 +126,7 @@ export function commandForKey(
   }
   if (k === '1') return { kind: 'tool', tool: 'smoke' };
   if (k === '2') return { kind: 'tool', tool: 'decoy' };
+  if (k === 'Enter') return { kind: 'confirm' };
   if (k === ' ') return { kind: 'act', action: { kind: 'wait' } };
   return dir ? { kind: 'act', action: { kind: 'move', dir } } : null;
 }
@@ -131,7 +140,11 @@ export function actionForCell(state: GameState, cell: Vec): Action | null {
 
 export function commandForClick(mode: Mode, state: GameState, cell: Vec, button: Button | null): Command | null {
   if (mode.kind === 'title') return { kind: 'start' };
-  if (mode.kind === 'tip') return { kind: button === 'skip' ? 'skip' : 'next' };
+  if (mode.kind === 'tip') {
+    if (button === 'skip' || button === 'back') return { kind: button };
+    const drive = mode.tip === 'goal' && button === null ? actionForCell(state, cell) : null;
+    return drive?.kind === 'move' ? { kind: 'steer', dir: drive.dir, clicked: true } : { kind: 'next' };
+  }
   if (mode.kind === 'ask') return { kind: button === 'confirm' ? 'confirm' : 'cancel' };
   if (button === 'retry' || button === 'new' || button === 'help' || button === 'reasons') {
     return { kind: button };
@@ -152,7 +165,8 @@ export function commandForClick(mode: Mode, state: GameState, cell: Vec, button:
   if (state.status !== 'playing') return null;
   if (button === 'smoke' || button === 'decoy') return { kind: 'tool', tool: button };
   const action: Action | null = button === 'wait' ? { kind: 'wait' } : actionForCell(state, cell);
-  return action ? { kind: 'act', action } : null;
+  if (action) return { kind: 'act', action };
+  return state.tiles[cell.y]?.[cell.x] === undefined ? null : { kind: 'far', cell };
 }
 
 export function toolInHand(mode: Mode): Action | null {
@@ -213,6 +227,9 @@ export function resolve(
   switch (command.kind) {
     case 'act':
     case 'next':
+    case 'back':
+    case 'steer':
+    case 'far':
     case 'skip':
     case 'help':
     case 'pick':
@@ -229,6 +246,7 @@ export function resolve(
     case 'cancel':
       return { kind: 'mode', mode: { kind: 'play' } };
     case 'tool': {
+      if (state.status !== 'playing') return null;
       if (!toolReady(state, command.tool)) return { kind: 'reject' };
       if (command.tool === 'smoke') return { kind: 'mode', mode: { kind: 'smoke' } };
       const cursor = safestCursor(state);
@@ -241,6 +259,7 @@ export function resolve(
     }
     case 'confirm': {
       if (mode.kind === 'ask') return { kind: mode.ask };
+      if (mode.kind === 'play' && state.status !== 'playing') return { kind: 'retry' };
       const action = toolInHand(mode);
       return action && { kind: 'act', action };
     }
@@ -258,6 +277,11 @@ export function randomSeed(random: () => number): number {
 export function chooseSeed(search: string, finishedBefore: boolean, random: () => number): number {
   const fromUrl = parseSeed(new URLSearchParams(search).get('seed'));
   return fromUrl ?? (finishedBefore ? randomSeed(random) : TRAINING_SEED);
+}
+
+export function hasBadSeed(search: string): boolean {
+  const raw = new URLSearchParams(search).get('seed');
+  return raw !== null && parseSeed(raw) === null;
 }
 
 // Storage is passed as a getter because a blocked browser throws on the property access itself.

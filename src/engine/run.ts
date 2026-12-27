@@ -1,12 +1,12 @@
 import { scoreOf } from './engine';
-import { startRun, TRAINING_SEED } from './generator';
+import { startRun, TRAINING_SEED, unusedName } from './generator';
 import { createRng, randInt } from './rng';
 import type { GameState } from './types';
 
 export const BLOCKS_PER_RUN = 3;
 const SEED_RANGE = 99999;
 
-export const PICKS = ['cool', 'smoke', 'decoy'] as const;
+export const PICKS = ['smoke', 'decoy', 'cool'] as const;
 export type StopPick = (typeof PICKS)[number];
 
 export interface BlockResult {
@@ -17,6 +17,7 @@ export interface BlockResult {
 
 export interface Run {
   readonly seed: number;
+  readonly names: readonly string[];
   readonly cleared: readonly BlockResult[];
   readonly game: GameState;
 }
@@ -33,7 +34,10 @@ export function blockSeeds(seed: number): number[] {
   return seeds;
 }
 
-export const beginRun = (seed: number): Run => ({ seed, cleared: [], game: startRun(seed) });
+export function beginRun(seed: number): Run {
+  const game = startRun(seed);
+  return { seed, names: [game.block], cleared: [], game };
+}
 
 export const blockNumber = (run: Run): number => run.cleared.length + 1;
 
@@ -61,15 +65,23 @@ export function carryInto(block: GameState, heat: number, smokeCharges: number, 
   return { ...block, heat, heatAtStart: heat, dispatchLevel, smokeCharges, decoyCharges };
 }
 
+function rename(game: GameState, block: string): GameState {
+  if (block === game.block) return game;
+  const events = game.events.map((e) => ({ ...e, text: e.text.replaceAll(game.block, block) }));
+  return { ...game, block, events };
+}
+
 export const canPick = (run: Run, pick: StopPick): boolean =>
   runStatus(run) === 'between' && (pick !== 'cool' || run.game.heat > 0);
 
 export function pickNext(run: Run, pick: StopPick): Run {
   if (!canPick(run, pick)) return run;
   const { heat, smokeCharges, decoyCharges } = run.game;
-  const block = startRun(blockSeeds(run.seed)[blockNumber(run)]!);
+  const next = startRun(blockSeeds(run.seed)[blockNumber(run)]!);
+  const block = rename(next, unusedName(next.block, run.names));
   return {
     seed: run.seed,
+    names: [...run.names, block.block],
     cleared: blockResults(run),
     game: carryInto(
       block,

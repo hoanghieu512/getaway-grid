@@ -16,9 +16,9 @@ Not in this version: new obstacles or tools, harder rules in later blocks, a sav
 
 | Key | Pick | Effect | Not available |
 |---|---|---|---|
-| `1` | Lay low | heat -1 | at heat 0 |
-| `2` | Smoke | one more smoke | |
-| `3` | Decoy | one more decoy | |
+| `1` | Smoke | one more smoke | |
+| `2` | Decoy | one more decoy | |
+| `3` | Lay low | heat -1 | at heat 0 |
 
 4. Heat and unused tools carry over. Tools are never refilled on their own, so saving one is worth something.
 

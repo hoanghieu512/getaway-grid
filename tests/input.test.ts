@@ -8,6 +8,7 @@ import {
   commandForClick,
   commandForKey,
   firstCursor,
+  hasBadSeed,
   hoverMode,
   markFinished,
   moveCursor,
@@ -53,7 +54,17 @@ describe('commandForKey', () => {
   });
 
   it('ignores other keys', () => {
-    for (const key of ['q', 'Enter', 'Shift']) expect(press(key), key).toBeNull();
+    for (const key of ['q', 'Shift']) expect(press(key), key).toBeNull();
+  });
+
+  it('restarts with Enter only once the run is over', () => {
+    const state = createGame(1);
+    expect(press('Enter')).toEqual({ kind: 'confirm' });
+    expect(resolve(play, state, { kind: 'confirm' })).toBeNull();
+    for (const status of ['busted', 'escaped'] as const) {
+      expect(resolve(play, { ...state, status }, { kind: 'confirm' })).toEqual({ kind: 'retry' });
+      expect(resolve({ kind: 'stop' }, { ...state, status }, { kind: 'confirm' })).toBeNull();
+    }
   });
 
   it('ignores repeats and browser shortcuts in every mode', () => {
@@ -150,9 +161,9 @@ describe('resolve', () => {
     const stop: Mode = { kind: 'stop' };
     const cleared = { ...state, status: 'escaped' as const };
     expect(['1', '2', '3', '4', ' ', 'ArrowUp', 'Enter'].map((key) => press(key, {}, 'stop'))).toEqual([
-      { kind: 'pick', pick: 'cool' },
       { kind: 'pick', pick: 'smoke' },
       { kind: 'pick', pick: 'decoy' },
+      { kind: 'pick', pick: 'cool' },
       null,
       null,
       null,
@@ -218,13 +229,13 @@ describe('resolve', () => {
     expect([thrown.status, thrown.heat]).toEqual(['playing', watched.heat + 1]);
   });
 
-  it('rejects a tool with no charge or after the run', () => {
+  it('rejects a tool with no charge, and ignores it after the run', () => {
     const spent = { ...state, smokeCharges: 0, decoyCharges: 0 };
     const over = { ...state, status: 'busted' as const };
     for (const s of [spent, over]) {
       for (const tool of ['smoke', 'decoy'] as const) {
         expect(toolReady(s, tool)).toBe(false);
-        expect(resolve(play, s, { kind: 'tool', tool })).toEqual({ kind: 'reject' });
+        expect(resolve(play, s, { kind: 'tool', tool })).toEqual(s === over ? null : { kind: 'reject' });
       }
     }
   });
@@ -262,7 +273,8 @@ describe('resolve', () => {
   it('turns play clicks into tools and board actions', () => {
     expect(commandForClick(play, state, at(10, 1), 'decoy')).toEqual({ kind: 'tool', tool: 'decoy' });
     expect(commandForClick(play, state, at(1, 4), null)).toEqual({ kind: 'act', action: move('E') });
-    expect(commandForClick(play, state, at(5, 5), null)).toBeNull();
+    expect(commandForClick(play, state, at(5, 5), null)).toEqual({ kind: 'far', cell: at(5, 5) });
+    expect(commandForClick(play, state, at(10, 5), null)).toBeNull();
   });
 
   it('takes Retry, New run and Help on the first click while aiming', () => {
@@ -364,6 +376,13 @@ describe('chooseSeed', () => {
 
   it('lets a valid seed in the URL win', () => {
     for (const finished of [false, true]) expect(chooseSeed('?seed=42', finished, random)).toBe(42);
+  });
+
+  it('tells a broken seed from a good or missing one', () => {
+    for (const search of ['?seed=0', '?seed=-5', '?seed=abc', '?seed=', '?seed=53.9', '?seed=4294967296']) {
+      expect(hasBadSeed(search), search).toBe(true);
+    }
+    for (const search of ['', '?other=7', '?seed=53']) expect(hasBadSeed(search), search).toBe(false);
   });
 
   it('keeps random seeds between 1 and 99999', () => {

@@ -74,6 +74,9 @@ export interface ScannerLine {
   color: string;
 }
 
+export const scannerRow = ({ turn, text, color }: ScannerLine): string =>
+  `${String(turn).padStart(2, '0')}  ${color === INK.alert ? '! ' : ''}${text}`;
+
 export function scannerLines(state: GameState): ScannerLine[] {
   let heat = state.heatAtStart;
   const seen = (who: string, gain: number) => {
@@ -194,7 +197,7 @@ const TOOL_FAILS_LINE: Record<CrewDanger, string> = {
 export function smokeSignText(danger: CrewDanger | null): SignText {
   return {
     first: { left: danger ? TOOL_FAILS_LINE[danger] : 'Smoke will hide these', right: '' },
-    second: '1 drops it, Esc cancels',
+    second: 'Click or 1 drops it, Esc cancels',
     urgent: false,
   };
 }
@@ -208,7 +211,7 @@ export function signText(
   if (responder) {
     return {
       first: { left: danger ? TOOL_FAILS_LINE[danger] : `${copName(responder)} will go here`, right: '' },
-      second: '2 throws it, Esc cancels',
+      second: 'Click or 2 throws it, Esc cancels',
       urgent: false,
     };
   }

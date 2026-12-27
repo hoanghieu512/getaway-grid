@@ -262,6 +262,13 @@ export function generateRun(seed: number): { game: GameState; attempts: number }
   return null;
 }
 
+export function unusedName(name: string, used: readonly string[]): string {
+  const start = NAMES.indexOf(name);
+  if (start < 0) return name;
+  const inOrder = NAMES.map((_, i) => NAMES[(start + i) % NAMES.length]!);
+  return inOrder.find((other) => !used.includes(other)) ?? name;
+}
+
 export function startRun(seed: number): GameState {
   if (seed === TRAINING_SEED) return createGame(seed);
   return generateRun(seed)?.game ?? createGame(seed);

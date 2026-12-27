@@ -1,3 +1,5 @@
+export type Motion = Pick<MediaQueryList, 'matches'>;
+
 export const COLORS = {
   ground: 0xffc800,
   ink: 0x17181a,

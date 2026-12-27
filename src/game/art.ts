@@ -48,10 +48,11 @@ const DRAWINGS = {
   cop: car('#ffffff', policeRoof),
   lightRed: `<rect x="29" y="37" width="13" height="8" rx="2" fill="#ff2436" stroke="${INK}" stroke-width="2"/>`,
   lightBlue: `<rect x="46" y="37" width="13" height="8" rx="2" fill="#3d8bff" stroke="${INK}" stroke-width="2"/>`,
-  youDisc: `<circle cx="44" cy="44" r="41" fill="${INK}"/>`,
+  youDisc: `<circle cx="44" cy="44" r="39" fill="${INK}" stroke="#fff" stroke-width="4"/>`,
   package:
+    `<circle cx="44" cy="44" r="40" fill="${YELLOW}" stroke="${INK}" stroke-width="4"/><g transform="translate(4.4 4.4) scale(.9)">` +
     `<path d="M44 7L81 44L44 81L7 44Z" fill="${INK}"/><path d="M44 14L74 44L44 74L14 44Z" fill="none" stroke="#fff" stroke-width="3"/>` +
-    `<rect x="29" y="36" width="30" height="22" rx="3" fill="#fff"/><path d="M37 36v-6h14v6" fill="none" stroke="#fff" stroke-width="4"/><path d="M29 47h30" stroke="${INK}" stroke-width="3"/>`,
+    `<rect x="29" y="36" width="30" height="22" rx="3" fill="#fff"/><path d="M37 36v-6h14v6" fill="none" stroke="#fff" stroke-width="4"/><path d="M29 47h30" stroke="${INK}" stroke-width="3"/></g>`,
   noEntry: `<circle cx="44" cy="44" r="35" fill="#fff"/><circle cx="44" cy="44" r="31" fill="${RED}"/><rect x="23" y="38" width="42" height="12" fill="#fff"/>`,
   watched: crossHatch(),
   exit:
@@ -67,6 +68,7 @@ const DRAWINGS = {
   smokeIcon: cloud('#ffffff'),
   hornIcon: horn(42, 44, '#ffffff'),
   decoy: `<circle cx="44" cy="44" r="36" fill="${INK}"/><circle cx="44" cy="44" r="32" fill="${BLUE}"/>` + horn(42, 44, '#ffffff'),
+  coolIcon: `<circle cx="44" cy="44" r="24" fill="none" stroke="#fff" stroke-width="6"/><path d="M44 31V55M34 46L44 56L54 46" stroke="#fff" stroke-width="6" fill="none"/>`,
   clockIcon: `<circle cx="44" cy="44" r="24" fill="none" stroke="#fff" stroke-width="6"/><path d="M44 30V45L55 52" stroke="#fff" stroke-width="6" fill="none"/>`,
 } as const;
 

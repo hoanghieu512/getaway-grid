@@ -1,4 +1,4 @@
-import { legalDecoyTargets, previewThreats, step } from '../engine/engine';
+import { HEAT_BY_CAMERA, HEAT_BY_PATROL, legalDecoyTargets, previewThreats, step } from '../engine/engine';
 import { add, DELTA, DIRS, eq, key } from '../engine/geometry';
 import { PICKS, type StopPick } from '../engine/run';
 import type { Action, GameState, Patrol, Vec } from '../engine/types';
@@ -107,17 +107,43 @@ export function previewFor(state: GameState, mode: Mode): ReturnType<typeof prev
   return previewThreats(state, toolInHand(mode) ?? { kind: 'wait' });
 }
 
-export function dangerCells(state: GameState, preview: ReturnType<typeof previewThreats>): Vec[] {
-  if (state.status !== 'playing') return [];
+type Preview = ReturnType<typeof previewThreats>;
+
+function watchers(state: GameState, preview: Preview): Map<string, string[]> {
+  if (state.status !== 'playing') return new Map();
   const watched = visionMap(state.tiles, preview.patrols, preview.cameras, preview.smoke);
   // An exit the crew can escape through on its next move carries no sighting risk.
   for (const dir of DIRS) {
     if (step(state, { kind: 'move', dir }).status === 'escaped') watched.delete(key(add(state.player, DELTA[dir])));
   }
-  return state.tiles
-    .flatMap((row, y) => row.map((_, x): Vec => ({ x, y })))
-    .filter((cell) => watched.has(key(cell)));
+  return watched;
 }
+
+const allCells = (state: GameState): Vec[] => state.tiles.flatMap((row, y) => row.map((_, x): Vec => ({ x, y })));
+
+export function dangerCells(state: GameState, preview: Preview): Vec[] {
+  const watched = watchers(state, preview);
+  return allCells(state).filter((cell) => watched.has(key(cell)));
+}
+
+const HEAVY_HEAT = 3;
+
+export function heavyCells(state: GameState, preview: Preview): { cell: Vec; heat: number }[] {
+  const watched = watchers(state, preview);
+  const heatOf = (id: string) => (state.cameras.some((c) => c.id === id) ? HEAT_BY_CAMERA : HEAT_BY_PATROL);
+  const deadly = deadlyCells(state, preview);
+  return allCells(state)
+    .map((cell) => ({ cell, heat: (watched.get(key(cell)) ?? []).reduce((sum, id) => sum + heatOf(id), 0) }))
+    .filter(({ cell, heat }) => heat >= HEAVY_HEAT && !deadly.some((d) => eq(d, cell)));
+}
+
+export function stayingCops(state: GameState, preview: Preview): Patrol[] {
+  if (state.status !== 'playing') return [];
+  return state.patrols.filter((p) => preview.patrols.some((next) => next.id === p.id && eq(next.pos, p.pos)));
+}
+
+export const coveredExits = (state: GameState): Vec[] =>
+  state.exits.filter((e) => !e.blocked && state.patrols.some((p) => eq(p.pos, e.pos))).map((e) => e.pos);
 
 /** Cells that end the run on contact: where a patrol stands now or will stand after the previewed step. */
 export function deadlyCells(state: GameState, preview: ReturnType<typeof previewThreats>): Vec[] {

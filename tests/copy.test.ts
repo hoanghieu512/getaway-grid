@@ -120,7 +120,7 @@ describe('signText', () => {
     expect(signText({ ...state, hasLoot: true }, null, null).first.left).toBe('You have the package');
     expect(signText(state, 'Unit 7', null)).toEqual({
       first: { left: 'Cop 7 will go here', right: '' },
-      second: '2 throws it, Esc cancels',
+      second: 'Click or 2 throws it, Esc cancels',
       urgent: false,
     });
   });

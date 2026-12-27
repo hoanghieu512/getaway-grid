@@ -1,14 +1,14 @@
 import type * as Phaser from 'phaser';
-import { decoyResponder } from '../engine/engine';
 import type { Run } from '../engine/run';
 import type { GameState } from '../engine/types';
 import type { Drawing } from './art';
-import { dispatchNote, outcomeSignText, placeText, REASONS_HINT, reasonsText, scannerLines, signText, smokeSignText, type SignText } from './copy';
+import { dispatchNote, placeText, REASONS_HINT, reasonsText, scannerLines, scannerRow } from './copy';
+import { signFor } from './driving';
 import type { Button, Mode } from './input';
 import { canSwitchReasons } from './reasons';
 import { ReasonsTable } from './reasonsTable';
 import { COLORS, DENSITY, heavy, INK, scanner, sign } from './theme';
-import { crewDanger, heatPips, LINK_BUTTONS, PANEL_BUTTONS, panelButtons, PANEL_WIDTH, PANEL_X, previewFor, SCANNER_AREA, wayOut } from './view';
+import { heatPips, LINK_BUTTONS, PANEL_BUTTONS, panelButtons, PANEL_WIDTH, PANEL_X, SCANNER_AREA } from './view';
 
 const RIGHT = PANEL_X + PANEL_WIDTH;
 const HEAT_Y = 344;
@@ -105,7 +105,7 @@ export class Panel {
     const lines = showReasons ? [] : scannerLines(s).reverse();
     this.log.forEach((text, i) => {
       const line = lines[i];
-      text.setText(line ? `${String(line.turn).padStart(2, '0')}  ${line.text}` : '');
+      text.setText(line ? scannerRow(line) : '');
       if (line) text.setColor(line.color);
     });
   }
@@ -115,17 +115,10 @@ export class Panel {
     g.fillStyle(COLORS.sign).fillRoundedRect(PANEL_X, 40, PANEL_WIDTH, 196, 18);
     g.lineStyle(5, COLORS.paint).strokeRoundedRect(PANEL_X + 9, 49, PANEL_WIDTH - 18, 178, 11);
     g.fillStyle(COLORS.paint).fillRect(PANEL_X + 32, 118, PANEL_WIDTH - 64, 4);
-    const text = (s.status === 'playing' ? null : outcomeSignText(run)) ?? this.drivingSign(s, mode);
+    const text = signFor(s, run, mode);
     this.first.left.setText(text.first.left);
     this.first.right.setText(text.first.right);
     this.second.setText(text.second).setColor(text.urgent ? INK.yellow : INK.white);
-  }
-
-  private drivingSign(s: GameState, mode: Mode): SignText {
-    const danger = crewDanger(s, previewFor(s, mode));
-    if (mode.kind === 'smoke') return smokeSignText(danger);
-    const responder = mode.kind === 'aim' ? decoyResponder(s, mode.cursor) : null;
-    return signText(s, responder, danger, wayOut(s, danger));
   }
 
   private drawHeat(s: GameState): void {

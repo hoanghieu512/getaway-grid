@@ -1,4 +1,4 @@
-import type { GameState, Vec } from '../engine/types';
+import type { Dir, GameState, Vec } from '../engine/types';
 import { dispatchNote } from './copy';
 import {
   BOARD_X,
@@ -56,6 +56,25 @@ export function nextLabel(state: GameState, coach: Coach, id: TipId): string {
 
 export const markSeen = (coach: Coach, id: TipId): Coach => ({ ...coach, seen: [...coach.seen, id] });
 
+export function previousCoach(state: GameState, coach: Coach, current: TipId): Coach | null {
+  const back = { ...coach, seen: coach.seen.slice(0, -1) };
+  const tip = coach.seen.length > 0 ? dueTip(state, back) : null;
+  return tip && tip !== current ? back : null;
+}
+
+export function steer(state: GameState, coach: Coach, tip: TipId, dir: Dir, clicked = false): 'drive' | 'back' | 'next' | 'stay' {
+  if (tip === 'goal' && !coach.tour) return 'drive';
+  if (clicked || dir !== 'W') return 'next';
+  return previousCoach(state, coach, tip) ? 'back' : 'stay';
+}
+
+export function tipCount(state: GameState, coach: Coach, id: TipId): string {
+  const shown = coach.tour ? TIPS.filter((tip) => isDue(lessonState(state), tip, true)) : TIPS;
+  return `${shown.indexOf(id) + 1} of ${shown.length}`;
+}
+
+export const skipLabel = (coach: Coach): string => (coach.tour ? 'Close' : 'Skip tips');
+
 export const isCoachDone = (coach: Coach): boolean => TIPS.every((id) => coach.seen.includes(id));
 
 export function tipText(state: GameState, id: TipId): { title: string; body: string } {
@@ -63,12 +82,12 @@ export function tipText(state: GameState, id: TipId): { title: string; body: str
     case 'goal':
       return {
         title: 'Get the package',
-        body: 'The orange car is you. Drive to the package first.\n\nUse arrow keys, WASD, or click a cell next to you.',
+        body: 'The orange car is you. Drive to the package first.\n\nUse arrow keys, WASD, or click a cell next to you. Space waits a turn.',
       };
     case 'cops':
       return {
         title: 'Cops move every turn',
-        body: 'A red sign shows where a cop goes next.\n\nNever drive onto a cop or a red sign.',
+        body: 'A red sign shows where a cop goes next. Drive there and you lose.\n\nNever drive into a cop, even one about to leave.',
       };
     case 'watched':
       return {
@@ -80,6 +99,7 @@ export function tipText(state: GameState, id: TipId): { title: string; body: str
       const answers = [
         dispatchNote({ ...state, heat: 0, hasLoot: false }),
         ...(canClose ? ['Once you have the package, they close your nearest exit if they can.'] : []),
+        'Each mark you pass brings one answer.',
       ].join(' ');
       return {
         title: `Heat ${state.maxHeat} ends the run`,
@@ -89,7 +109,7 @@ export function tipText(state: GameState, id: TipId): { title: string; body: str
     case 'tools':
       return {
         title: 'In trouble?',
-        body: 'Smoke hides your cell and the ones beside it for 3 turns, counting this one. It stays put, and cops can still drive through it.\n\nA decoy lures the cop nearest to it. That cop can still see you.\n\nEach one costs a turn. Unused tools carry over to the next block.',
+        body: 'Smoke hides your cell and the ones beside it for 3 turns, counting this one. It stays put, and cops can still drive through it.\n\nThrow a decoy up to 4 cells away. It lures the cop nearest to it, but that cop can still see you.\n\nEach one costs a turn. Unused tools carry over to the next block.',
       };
     case 'exits':
       return {
@@ -120,7 +140,7 @@ export function tipHoles(state: GameState, id: TipId): Rect[] {
   }
 }
 
-const CARD_HEIGHT: Record<TipId, number> = { goal: 380, cops: 380, watched: 530, heat: 440, tools: 540, exits: 440 };
+const CARD_HEIGHT: Record<TipId, number> = { goal: 380, cops: 380, watched: 530, heat: 500, tools: 580, exits: 440 };
 
 export function tipCard(id: TipId): Rect {
   const onBoard = id === 'heat' || id === 'tools';
@@ -138,7 +158,13 @@ export function nextButton(id: TipId): Rect {
   return { x: card.x + 28, y: card.y + card.height - 88, width: 300, height: 60 };
 }
 
-export function tipButtonAt(at: Vec, id: TipId): 'skip' | 'next' | null {
+export function backButton(id: TipId): Rect {
+  const card = tipCard(id);
+  return { x: card.x + card.width - 118, y: card.y + 20, width: 94, height: 44 };
+}
+
+export function tipButtonAt(at: Vec, id: TipId, canGoBack: boolean): 'skip' | 'next' | 'back' | null {
+  if (canGoBack && contains(backButton(id), at)) return 'back';
   if (contains(skipButton(id), at)) return 'skip';
   return contains(nextButton(id), at) ? 'next' : null;
 }

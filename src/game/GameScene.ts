@@ -2,7 +2,7 @@ import * as Phaser from 'phaser';
 import { step } from '../engine/engine';
 import { add, DELTA } from '../engine/geometry';
 import { beginRun, isUnderway, pickNext, runScore, runStatus, type StopPick, type Run } from '../engine/run';
-import type { Action, GameState, Vec } from '../engine/types';
+import type { Action, Dir, GameState, Vec } from '../engine/types';
 import type { Drawing } from './art';
 import { AskOverlay } from './ask';
 import { Board } from './board';
@@ -12,6 +12,7 @@ import {
   chooseSeed,
   commandForClick,
   commandForKey,
+  hasBadSeed,
   hoverMode,
   markCoached,
   markFinished,
@@ -27,15 +28,29 @@ import {
 } from './input';
 import { Panel } from './panel';
 import { afterTurn, FRESH_REASONS, readAutoReasons, saveAutoReasons, showsReasons, toggleReasons, type Reasons } from './reasons';
-import { COLORS, DENSITY } from './theme';
+import { Speaker, spokenText } from './spoken';
+import { COLORS, DENSITY, type Motion } from './theme';
 import { TipOverlay } from './tips';
 import { StopOverlay } from './stop';
 import { createTitle } from './title';
-import { COACH_DONE, dueTip, FULL_TOUR, isCoachDone, lessonState, markSeen, NEW_COACH, tipButtonAt, type Coach } from './tutorial';
+import {
+  COACH_DONE,
+  dueTip,
+  FULL_TOUR,
+  isCoachDone,
+  lessonState,
+  markSeen,
+  NEW_COACH,
+  previousCoach,
+  steer,
+  tipButtonAt,
+  type Coach,
+} from './tutorial';
 import { askButtonAt, buttonAt, cellAt, heatGain, HEIGHT, stopButtonAt, WIDTH } from './view';
 
 const storage = () => window.localStorage;
 const TIP_GUARD_MS = 350;
+const END_GUARD_MS = 450;
 
 export class GameScene extends Phaser.Scene {
   private heist!: Run;
@@ -52,11 +67,14 @@ export class GameScene extends Phaser.Scene {
   private coach: Coach = NEW_COACH;
   private reasons: Reasons = FRESH_REASONS;
   private tipSince = 0;
+  private endedAt = 0;
+  private heatToShow = 0;
+  private speaker!: Speaker;
   private best = 0;
   private previousBest = 0;
   private title!: Phaser.GameObjects.Container;
 
-  private readonly calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private readonly motion: Motion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(private readonly drawings: ReadonlyMap<Drawing, HTMLImageElement>) {
     super('game');
@@ -69,12 +87,13 @@ export class GameScene extends Phaser.Scene {
     this.best = readBest(storage);
     this.reasons = { open: false, auto: readAutoReasons(storage) };
     this.panel = new Panel(this);
-    this.board = new Board(this, this.calm);
-    this.end = new EndOverlay(this, this.calm);
-    this.tips = new TipOverlay(this, this.calm);
-    this.stop = new StopOverlay(this, this.calm);
+    this.board = new Board(this, this.motion);
+    this.end = new EndOverlay(this, this.motion);
+    this.tips = new TipOverlay(this, this.motion);
+    this.stop = new StopOverlay(this, this.motion);
     this.ask = new AskOverlay(this);
-    this.title = createTitle(this, this.best);
+    this.title = createTitle(this, this.best, hasBadSeed(window.location.search));
+    this.speaker = new Speaker(this.game.canvas);
 
     // Phaser only captures unmodified presses, so browser shortcuts still work.
     const { UP, DOWN, LEFT, RIGHT, SPACE } = Phaser.Input.Keyboard.KeyCodes;
@@ -108,6 +127,7 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.resetFX();
     this.heist = run;
     this.reasons = { ...this.reasons, open: false };
+    this.heatToShow = 0;
     this.board.reset(this.state);
     this.enter(mode);
     this.render();
@@ -143,7 +163,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private buttonUnder(at: Vec): Button | null {
-    if (this.mode.kind === 'tip') return tipButtonAt(at, this.mode.tip);
+    if (this.mode.kind === 'tip') return tipButtonAt(at, this.mode.tip, previousCoach(this.lesson, this.coach, this.mode.tip) !== null);
     if (this.mode.kind === 'stop') return stopButtonAt(at, this.state);
     return this.mode.kind === 'ask' ? askButtonAt(at) : buttonAt(at, this.state);
   }
@@ -168,11 +188,47 @@ export class GameScene extends Phaser.Scene {
     if (isCoachDone(coach)) markCoached(storage);
     this.enter({ kind: 'play' });
     this.render();
+    this.popOwedHeat();
+  }
+
+  private isTipFresh(): boolean {
+    return this.time.now - this.tipSince < TIP_GUARD_MS;
   }
 
   private nextTip(): void {
-    if (this.mode.kind !== 'tip' || this.time.now - this.tipSince < TIP_GUARD_MS) return;
+    if (this.mode.kind !== 'tip' || this.isTipFresh()) return;
     this.setCoach(markSeen(this.coach, this.mode.tip));
+  }
+
+  private previousTip(): void {
+    if (this.mode.kind !== 'tip' || this.isTipFresh()) return;
+    const back = previousCoach(this.state, this.coach, this.mode.tip);
+    if (back) this.setCoach(back);
+  }
+
+  private steerTip(dir: Dir, clicked?: true): void {
+    if (this.mode.kind !== 'tip' || this.isTipFresh()) return;
+    const { tip } = this.mode;
+    switch (steer(this.state, this.coach, tip, dir, clicked)) {
+      case 'next':
+        return this.nextTip();
+      case 'back':
+        return this.previousTip();
+      case 'drive': {
+        const action: Action = { kind: 'move', dir };
+        if (step(this.state, action) === this.state) return this.refuse(action);
+        this.coach = markSeen(this.coach, tip);
+        return this.act(action);
+      }
+      case 'stay':
+        return;
+    }
+  }
+
+  private popOwedHeat(): void {
+    if (this.mode.kind === 'tip' || this.heatToShow === 0) return;
+    this.board.popHeat(this.state, this.heatToShow);
+    this.heatToShow = 0;
   }
 
   // World coordinates account for camera shake.
@@ -185,6 +241,7 @@ export class GameScene extends Phaser.Scene {
     if (!effect) return;
     switch (effect.kind) {
       case 'retry':
+        if (command.kind === 'confirm' && this.mode.kind === 'play' && this.time.now - this.endedAt < END_GUARD_MS) return;
         return this.newRun(this.heist.seed);
       case 'new':
         return this.newRun(randomSeed(Math.random));
@@ -194,6 +251,12 @@ export class GameScene extends Phaser.Scene {
         return this.bump();
       case 'next':
         return this.nextTip();
+      case 'back':
+        return this.previousTip();
+      case 'steer':
+        return this.steerTip(effect.dir, effect.clicked);
+      case 'far':
+        return this.board.popBlocked(effect.cell, 'One cell at a time');
       case 'skip':
         return this.setCoach(COACH_DONE);
       case 'help':
@@ -211,7 +274,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private bump(): void {
-    if (!this.calm) this.cameras.main.shake(140, 0.004);
+    if (!this.motion.matches) this.cameras.main.shake(140, 0.004);
   }
 
   private refuse(action: Action): void {
@@ -234,19 +297,20 @@ export class GameScene extends Phaser.Scene {
     this.reasons = afterTurn(this.reasons, before, after);
     this.enter({ kind: 'play' });
     const fresh = after.events.slice(before.events.length);
-    if (!this.calm && fresh.some((e) => e.kind === 'camera_spotted' || e.kind === 'patrol_spotted' || e.kind === 'busted')) {
+    if (!this.motion.matches && fresh.some((e) => e.kind === 'camera_spotted' || e.kind === 'patrol_spotted' || e.kind === 'busted')) {
       this.cameras.main.shake(180, 0.006);
       this.cameras.main.flash(140, 210, 32, 47);
     }
     if (after.status !== 'playing') {
+      this.endedAt = this.time.now;
       markFinished(storage);
       markCoached(storage);
       this.recordBest();
     }
     this.render();
     this.board.clearPopup();
-    const gain = heatGain(before, after);
-    if (gain > 0) this.board.popHeat(after, gain);
+    this.heatToShow = heatGain(before, after);
+    this.popOwedHeat();
   }
 
   private recordBest(): void {
@@ -266,5 +330,6 @@ export class GameScene extends Phaser.Scene {
     this.tips.render(shown, tip, this.coach, this.hover);
     this.ask.render(this.mode, runStatus(this.heist) === 'between', this.hover);
     this.title.setVisible(this.mode.kind === 'title');
+    this.speaker.say(spokenText(this.heist, this.mode, this.coach));
   }
 }

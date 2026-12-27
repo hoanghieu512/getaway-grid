@@ -2,10 +2,10 @@ import type * as Phaser from 'phaser';
 import { BLOCKS_PER_RUN, type Run } from '../engine/run';
 import { runEndText } from './copy';
 import type { Button } from './input';
-import { COLORS, heavy, INK, sign } from './theme';
+import { COLORS, heavy, INK, sign, type Motion } from './theme';
 import { endButtons, endPanel } from './view';
 
-const LABELS = { retry: 'Restart', new: 'New run' };
+const LABELS = { retry: 'R  Restart', new: 'N  New run' };
 const DELAY_MS = 260;
 const CAUSE_MARGIN = 40;
 
@@ -20,7 +20,7 @@ export class EndOverlay {
 
   constructor(
     private readonly scene: Phaser.Scene,
-    private readonly calm: boolean,
+    private readonly motion: Motion,
   ) {
     const line = (style: Phaser.Types.GameObjects.Text.TextStyle) =>
       scene.add.text(0, 0, '', { ...style, align: 'center' }).setOrigin(0.5);
@@ -76,7 +76,7 @@ export class EndOverlay {
   private show(): void {
     if (this.root.visible) return;
     this.root.setVisible(true).setAlpha(1);
-    if (this.calm) return;
+    if (this.motion.matches) return;
     this.root.setAlpha(0);
     this.scene.tweens.add({ targets: this.root, alpha: 1, delay: DELAY_MS, duration: 180 });
   }

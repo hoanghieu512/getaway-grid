@@ -2,8 +2,8 @@ import type * as Phaser from 'phaser';
 import type { GameState } from '../engine/types';
 import type { Button } from './input';
 import { paintSpotlight, spotlight } from './spotlight';
-import { COLORS, heavy, INK, sign } from './theme';
-import { nextButton, nextLabel, skipButton, tipCard, tipHoles, TIPS, tipText, type Coach, type TipId } from './tutorial';
+import { COLORS, heavy, INK, sign, type Motion } from './theme';
+import { backButton, nextButton, nextLabel, previousCoach, skipButton, skipLabel, tipCard, tipCount, tipHoles, tipText, type Coach, type TipId } from './tutorial';
 import { HEIGHT, WIDTH } from './view';
 
 const SHAKE_ROOM = 40;
@@ -23,11 +23,12 @@ export class TipOverlay {
   private readonly body: Phaser.GameObjects.Text;
   private readonly next: Phaser.GameObjects.Text;
   private readonly skip: Phaser.GameObjects.Text;
+  private readonly back: Phaser.GameObjects.Text;
   private shown: TipId | null = null;
 
   constructor(
     private readonly scene: Phaser.Scene,
-    private readonly calm: boolean,
+    private readonly motion: Motion,
   ) {
     this.g = scene.add.graphics();
     this.count = scene.add.text(0, 0, '', sign(20));
@@ -38,9 +39,10 @@ export class TipOverlay {
       wordWrap: { width: tipCard('goal').width - 2 * PADDING },
     });
     this.next = scene.add.text(0, 0, '', sign(23, INK.white)).setOrigin(0.5);
-    this.skip = scene.add.text(0, 0, 'Skip tips', sign(19)).setOrigin(0.5);
+    this.skip = scene.add.text(0, 0, '', sign(19)).setOrigin(0.5);
+    this.back = scene.add.text(0, 0, 'Back', sign(19)).setOrigin(0.5);
     this.root = scene.add
-      .container(0, 0, [this.g, this.count, this.title, this.body, this.next, this.skip])
+      .container(0, 0, [this.g, this.count, this.title, this.body, this.next, this.skip, this.back])
       .setDepth(12)
       .setVisible(false);
   }
@@ -58,8 +60,8 @@ export class TipOverlay {
     this.root.setVisible(true);
     if (!fresh) return;
     this.scene.tweens.killTweensOf(this.root);
-    this.root.setAlpha(this.calm ? 1 : 0);
-    if (!this.calm) this.scene.tweens.add({ targets: this.root, alpha: 1, delay: 120, duration: 180 });
+    this.root.setAlpha(this.motion.matches ? 1 : 0);
+    if (!this.motion.matches) this.scene.tweens.add({ targets: this.root, alpha: 1, delay: 120, duration: 180 });
   }
 
   private draw(state: GameState, tip: TipId, coach: Coach, hover: Button | null): void {
@@ -76,12 +78,16 @@ export class TipOverlay {
     g.fillStyle(hover === 'next' ? COLORS.buttonHover : COLORS.ink).fillRoundedRect(next.x, next.y, next.width, next.height, 12);
     g.lineStyle(4, COLORS.ground).strokeRoundedRect(next.x + 5, next.y + 5, next.width - 10, next.height - 10, 8);
     const left = card.x + PADDING;
-    this.count.setPosition(left, card.y + 32).setText(`${TIPS.indexOf(tip) + 1} of ${TIPS.length}`);
+    this.count.setPosition(left, card.y + 32).setText(tipCount(state, coach, tip));
     this.title.setPosition(left, card.y + 60).setText(title);
     this.body.setPosition(left, card.y + 120).setText(body);
     const line = next.y + next.height / 2 + 3;
     this.next.setPosition(next.x + next.width / 2, line).setText(nextLabel(state, coach, tip));
-    this.skip.setPosition(skip.x + skip.width / 2, line);
+    this.skip.setPosition(skip.x + skip.width / 2, line).setText(skipLabel(coach));
+    const back = backButton(tip);
+    const backLine = back.y + back.height / 2 + 3;
+    this.back.setPosition(back.x + back.width / 2, backLine).setVisible(previousCoach(state, coach, tip) !== null);
+    if (hover === 'back') g.fillStyle(COLORS.ink).fillRect(back.x + 24, backLine + 9, back.width - 48, 2);
     if (hover === 'skip') g.fillStyle(COLORS.ink).fillRect(skip.x + 14, line + 9, skip.width - 28, 2);
   }
 }

@@ -7,7 +7,7 @@ import type { Drawing } from './art';
 import { copPlate, exitSide } from './copy';
 import { smokeCells, type Mode } from './input';
 import { paintSpotlight, spotlight } from './spotlight';
-import { COLORS, DENSITY, heavy, INK, sign } from './theme';
+import { COLORS, DENSITY, heavy, INK, sign, type Motion } from './theme';
 import {
   activeDecoys,
   bustCells,
@@ -16,9 +16,11 @@ import {
   BOARD_Y,
   cellCenter,
   cellCorner,
+  coveredExits,
   dangerCells,
   deadlyCells,
   errandOf,
+  heavyCells,
   isCopOnCrew,
   isPackageCovered,
   patrolPlacements,
@@ -26,6 +28,7 @@ import {
   popupSpot,
   previewFor,
   smokeTurns,
+  stayingCops,
   TILE,
 } from './view';
 
@@ -59,7 +62,7 @@ export class Board {
 
   constructor(
     private readonly scene: Phaser.Scene,
-    private readonly calm: boolean,
+    private readonly motion: Motion,
   ) {
     this.ground = scene.add.graphics().setDepth(DEPTH.ground);
     this.signs = scene.add.container().setDepth(DEPTH.signs);
@@ -87,6 +90,7 @@ export class Board {
     this.marks.removeAll(true);
 
     for (const cell of dangerCells(s, preview)) this.sign('watched', cell);
+    for (const { cell, heat } of heavyCells(s, preview)) this.drawHeavy(cell, heat);
     for (const e of s.exits) {
       if (!e.blocked) this.sign('exit', e.pos).setAngle(ANGLE[SIDE[exitSide(s, e.pos)]!]);
       else this.closeExit(e.pos, moved && this.previous !== null && !this.wasBlocked(e.id));
@@ -117,10 +121,18 @@ export class Board {
       const standing = s.patrols.filter((p) => eq(p.pos, cell)).length;
       if (standing === 0) continue;
       const at = cellCorner(cell);
+      const stays = stayingCops(s, preview).some((p) => eq(p.pos, cell));
+      if (stays && standing === 1) {
+        this.drawStay(cell);
+        continue;
+      }
       const inset = standing > 1 ? 2 : 15;
       this.marks.add(this.image('noEntry', at.x + TILE - inset, at.y + inset).setScale(0.34 / DENSITY));
     }
-    if (playing) this.drawPlates(s);
+    if (playing) {
+      this.drawPlates(s);
+      for (const cell of coveredExits(s)) this.drawCoveredExit(s, cell);
+    }
     if (mode.kind === 'aim') this.drawResponder(s, mode.cursor);
     if (!s.hasLoot && packageCovered) this.drawPackageBadge(s.loot);
     if (s.status === 'busted') this.drawBust(s);
@@ -153,7 +165,7 @@ export class Board {
     this.popup = popup;
     this.scene.tweens.add({
       targets: popup,
-      y: popup.y - (this.calm ? 0 : 16),
+      y: popup.y - (this.motion.matches ? 0 : 16),
       alpha: 0,
       delay: 700,
       duration: 500,
@@ -188,7 +200,7 @@ export class Board {
 
   private closeExit(cell: Vec, now: boolean): void {
     const barrier = this.sign('closed', cell);
-    if (!now || this.calm) return;
+    if (!now || this.motion.matches) return;
     barrier.setScale(1.7 / DENSITY).setAlpha(0);
     this.scene.tweens.add({
       targets: barrier,
@@ -241,7 +253,7 @@ export class Board {
   }
 
   private leave(s: GameState): void {
-    if (this.calm) return;
+    if (this.motion.matches) return;
     const d = DELTA[SIDE[exitSide(s, s.player)]!];
     this.scene.tweens.add({
       targets: this.crew,
@@ -255,7 +267,7 @@ export class Board {
 
   private drive(target: Container, to: Vec, from: Vec, done?: () => void): void {
     this.scene.tweens.killTweensOf(target);
-    if (this.calm) {
+    if (this.motion.matches) {
       target.setPosition(to.x, to.y);
       done?.();
       return;
@@ -311,7 +323,7 @@ export class Board {
   private flashLights(cop: Cop, on: boolean): void {
     this.scene.tweens.killTweensOf(cop.lights);
     for (const light of cop.lights) light.setAlpha(1);
-    if (!on || this.calm) return;
+    if (!on || this.motion.matches) return;
     cop.lights.forEach((light, i) => {
       this.scene.tweens.add({
         targets: light,
@@ -333,12 +345,12 @@ export class Board {
       const place = `${p.pos.x},${p.pos.y}`;
       const stacked = row.get(place) ?? 0;
       row.set(place, stacked + 1);
-      const label = this.text(0, 0, `${copPlate(p.id)} ${look.text}`.trim(), sign(15, look.color)).setOrigin(0, 0.5);
+      const label = this.text(0, 0, `${copPlate(p.id)} ${look.text}`.trim(), sign(17, look.color)).setOrigin(0, 0.5);
       const width = label.width + 12;
-      const y = corner.y + TILE - 12 - stacked * 20;
+      const y = corner.y + TILE - 13 - stacked * 22;
       const plate = this.scene.add.graphics();
-      plate.fillStyle(look.fill).fillRoundedRect(corner.x + 3, y - 10, width, 20, 4);
-      plate.lineStyle(2, COLORS.ink).strokeRoundedRect(corner.x + 3, y - 10, width, 20, 4);
+      plate.fillStyle(look.fill).fillRoundedRect(corner.x + 3, y - 11, width, 22, 4);
+      plate.lineStyle(2, COLORS.ink).strokeRoundedRect(corner.x + 3, y - 11, width, 22, 4);
       label.setPosition(corner.x + 9, y + 2);
       this.marks.add([plate, label]);
     }
@@ -362,13 +374,29 @@ export class Board {
     this.marks.add([alarm, this.image('noEntry', center.x, center.y).setScale(0.54 / DENSITY)]);
   }
 
+  private drawStay(cell: Vec): void {
+    const at = cellCorner(cell);
+    this.marks.add(this.image('noEntry', at.x + TILE - 24, at.y + 24).setScale(0.6 / DENSITY));
+  }
+
+  private drawCoveredExit(s: GameState, cell: Vec): void {
+    const at = cellCorner(cell);
+    const arrow = this.image('exit', at.x + 17, at.y + 17).setScale(0.4 / DENSITY);
+    this.marks.add(arrow.setAngle(ANGLE[SIDE[exitSide(s, cell)]!]));
+  }
+
+  private drawHeavy(cell: Vec, heat: number): void {
+    const at = cellCorner(cell);
+    const label = this.text(at.x + 25, at.y + 20, `+${heat}`, heavy(23, INK.white));
+    const backing = this.scene.add.graphics();
+    backing.fillStyle(COLORS.stop).fillRoundedRect(at.x + 4, at.y + 4, 42, 28, 6);
+    backing.lineStyle(3, COLORS.paint).strokeRoundedRect(at.x + 4, at.y + 4, 42, 28, 6);
+    this.marks.add([backing, label]);
+  }
+
   private drawPackageBadge(cell: Vec): void {
     const at = cellCorner(cell);
-    const center = { x: at.x + TILE - 21, y: at.y + TILE - 21 };
-    const backing = this.scene.add.graphics();
-    backing.fillStyle(COLORS.ground).fillCircle(center.x, center.y, 25);
-    backing.lineStyle(3, COLORS.ink).strokeCircle(center.x, center.y, 25);
-    this.marks.add([backing, this.image('package', center.x, center.y).setScale(0.56 / DENSITY)]);
+    this.marks.add(this.image('package', at.x + TILE - 21, at.y + TILE - 21).setScale(0.6 / DENSITY));
   }
 
   private drawSmokePreview(cells: readonly Vec[]): void {
@@ -406,7 +434,7 @@ export class Board {
     const at = cellCorner(cop.pos);
     const frame = this.scene.add.graphics();
     frame.lineStyle(10, COLORS.ink).strokeRoundedRect(at.x + 3, at.y + 3, TILE - 6, TILE - 6, 10);
-    frame.lineStyle(5, COLORS.ground).strokeRoundedRect(at.x + 3, at.y + 3, TILE - 6, TILE - 6, 10);
+    frame.lineStyle(5, COLORS.guide).strokeRoundedRect(at.x + 3, at.y + 3, TILE - 6, TILE - 6, 10);
     this.marks.addAt(frame, 0);
   }
 
