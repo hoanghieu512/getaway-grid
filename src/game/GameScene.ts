@@ -29,7 +29,7 @@ import {
 import { Panel } from './panel';
 import { afterTurn, FRESH_REASONS, readAutoReasons, saveAutoReasons, showsReasons, toggleReasons, type Reasons } from './reasons';
 import { Speaker, spokenText } from './spoken';
-import { COLORS, DENSITY, type Motion } from './theme';
+import { COLORS, DENSITY } from './theme';
 import { TipOverlay } from './tips';
 import { StopOverlay } from './stop';
 import { createTitle } from './title';
@@ -74,7 +74,7 @@ export class GameScene extends Phaser.Scene {
   private previousBest = 0;
   private title!: Phaser.GameObjects.Container;
 
-  private readonly motion: Motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  private readonly motion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(private readonly drawings: ReadonlyMap<Drawing, HTMLImageElement>) {
     super('game');
@@ -106,6 +106,7 @@ export class GameScene extends Phaser.Scene {
     this.coach = coached ? COACH_DONE : NEW_COACH;
     const knowsTheGame = coached && readFinished(storage);
     this.newRun(chooseSeed(window.location.search, knowsTheGame, Math.random), { kind: 'title' });
+    this.motion.addEventListener('change', () => this.board.resetLights());
   }
 
   private get state(): GameState {

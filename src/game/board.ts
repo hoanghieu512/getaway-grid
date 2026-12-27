@@ -304,8 +304,18 @@ export class Board {
         this.scene.tweens.killTweensOf(cop.body);
         cop.body.setPosition(to.x, to.y);
       }
-      this.flashLights(cop, s.status === 'busted' || errandOf(s, p) === 'searching');
+      this.lightUp(s, p);
     });
+  }
+
+  resetLights(): void {
+    const shown = this.previous;
+    shown?.patrols.forEach((p) => this.lightUp(shown, p));
+  }
+
+  private lightUp(s: GameState, p: Patrol): void {
+    const cop = this.cops.get(p.id);
+    if (cop) this.flashLights(cop, s.status === 'busted' || errandOf(s, p) === 'searching');
   }
 
   private addCop(): Cop {
