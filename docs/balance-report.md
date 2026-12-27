@@ -21,4 +21,4 @@ Whole runs of three blocks, first 300 seeds. The bots lay low when they carry he
 | Bot | Clears block 1 | Clears block 2 | Wins the run |
 |---|---|---|---|
 | Rusher | 16% | 2% | 0% |
-| Sign reader | 56% | 27% | 11% |
+| Sign reader | 57% | 27% | 11% |

@@ -1,5 +1,5 @@
 import { scoreOf } from './engine';
-import { startRun } from './generator';
+import { startRun, TRAINING_SEED } from './generator';
 import { createRng, randInt } from './rng';
 import type { GameState } from './types';
 
@@ -28,7 +28,7 @@ export function blockSeeds(seed: number): number[] {
   const seeds = [seed];
   while (seeds.length < BLOCKS_PER_RUN) {
     const next = 1 + randInt(rng, SEED_RANGE);
-    if (!seeds.includes(next)) seeds.push(next);
+    if (next !== TRAINING_SEED && !seeds.includes(next)) seeds.push(next);
   }
   return seeds;
 }

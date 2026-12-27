@@ -28,6 +28,15 @@ describe('generated blocks', () => {
     }
   });
 
+  it('have a clean way out that is found at any heat the crew arrives with', () => {
+    for (const g of games.slice(0, 10)) {
+      const hot = { ...g, heat: 3, heatAtStart: 3 };
+      const plan = solveClean(hot);
+      expect(plan, `seed ${g.seed}`).toEqual(solveClean(g));
+      expect(plan, `seed ${g.seed}`).not.toBeNull();
+    }
+  });
+
   it('never punish the first turn', () => {
     for (const g of games) {
       for (const n of [...DIRS.map(move), wait].map((a) => step(g, a))) {

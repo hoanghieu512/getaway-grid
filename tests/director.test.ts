@@ -125,6 +125,12 @@ describe('roadblock', () => {
     expect(sealed(decide({ base, crew: at(2, 0), seen: at(3, 0), hasLoot: true }))).toEqual(['E2']);
   });
 
+  it('measures the nearest exit along the streets the crew can drive', () => {
+    const loaded = replay(startRun(4), 'ULUUUU');
+    expect([loaded.player, loaded.hasLoot]).toEqual([at(5, 3), true]);
+    expect(loaded.exits.filter((e) => e.blocked).map((e) => e.pos)).toEqual([at(8, 1)]);
+  });
+
   it('never seals the exit the crew stands on', () => {
     const parked = replay(startRun(7), 'LULLU.');
     expect(parked.player).toEqual(at(5, 0));

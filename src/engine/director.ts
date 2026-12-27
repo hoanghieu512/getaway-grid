@@ -65,8 +65,12 @@ function roadblock(state: GameState, seen: Vec): Response {
       !eq(e.pos, state.player) &&
       open.some((other) => other !== e && walkers.every((from) => reachesExit(state.tiles, from, other.pos))),
   );
+  const drive = (exit: Vec) =>
+    shortestPath(state.tiles, state.player, exit, exit)?.length ?? state.width * state.height;
   // The sort is stable, so equal distances keep map order.
-  const target = sealable.sort((a, b) => manhattan(a.pos, seen) - manhattan(b.pos, seen))[0];
+  const target = sealable.sort(
+    (a, b) => drive(a.pos) - drive(b.pos) || manhattan(a.pos, seen) - manhattan(b.pos, seen),
+  )[0];
   if (!target) {
     return { kind: 'roadblock', score: null, reason: 'No exit can be sealed while another stays reachable on foot.' };
   }

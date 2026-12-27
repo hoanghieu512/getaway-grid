@@ -76,5 +76,5 @@ export function solve(start: GameState, maxTurns = 80): Action[] | null {
 }
 
 export function solveClean(start: GameState, maxTurns = 80): Action[] | null {
-  return solve({ ...start, maxHeat: 1, dispatchThresholds: [] }, maxTurns);
+  return solve({ ...start, maxHeat: start.heat + 1, dispatchThresholds: [] }, maxTurns);
 }
