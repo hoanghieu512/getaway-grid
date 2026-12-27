@@ -144,8 +144,7 @@ export const isCopOnCrew = (state: GameState): boolean => state.patrols.some((p)
 
 export function isPackageCovered(state: GameState, mode: Mode, preview: ReturnType<typeof previewThreats>): boolean {
   const covers = [state.player, ...state.patrols.map((p) => p.pos), ...deadlyCells(state, preview)];
-  const decoy = activeDecoy(state);
-  if (decoy) covers.push(decoy);
+  covers.push(...activeDecoys(state));
   if (mode.kind === 'aim') covers.push(mode.cursor, ...legalDecoyTargets(state));
   return covers.some((cell) => eq(cell, state.loot));
 }
@@ -196,13 +195,24 @@ export function errandOf(state: GameState, p: Patrol): 'lured' | 'searching' | n
   return order?.kind === 'decoy_used' ? 'lured' : 'searching';
 }
 
-export function activeDecoy(state: GameState): Vec | null {
-  const target = state.events.findLast((e) => e.kind === 'decoy_used')?.at;
-  if (!target) return null;
-  const drawn = state.patrols.some(
-    (p) => errandOf(state, p) === 'lured' && (eq(p.pos, target) || p.detour.some((c) => eq(c, target))),
-  );
-  return drawn ? target : null;
+export function activeDecoys(state: GameState): Vec[] {
+  const targets = state.patrols.flatMap((p) => {
+    if (errandOf(state, p) !== 'lured') return [];
+    const target = state.events.findLast((e) => e.kind === 'decoy_used' && e.by === p.id)?.at;
+    return target && [p.pos, ...p.detour].some((c) => eq(c, target)) ? [target] : [];
+  });
+  return targets.filter((cell, i) => targets.findIndex((other) => eq(other, cell)) === i);
+}
+
+export function smokeTurns(state: GameState): { cell: Vec; turnsLeft: number }[] {
+  const byCell = new Map<string, { cell: Vec; turnsLeft: number }>();
+  for (const { cells, turnsLeft } of state.smoke) {
+    for (const cell of cells) {
+      const longest = Math.max(turnsLeft, byCell.get(key(cell))?.turnsLeft ?? 0);
+      byCell.set(key(cell), { cell, turnsLeft: longest });
+    }
+  }
+  return [...byCell.values()];
 }
 
 export function panelButtons(state: GameState, mode: Mode) {

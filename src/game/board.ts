@@ -9,7 +9,7 @@ import { smokeCells, type Mode } from './input';
 import { paintSpotlight, spotlight } from './spotlight';
 import { COLORS, DENSITY, heavy, INK, sign } from './theme';
 import {
-  activeDecoy,
+  activeDecoys,
   bustCells,
   BOARD_SIZE,
   BOARD_X,
@@ -25,6 +25,7 @@ import {
   patrolSpot,
   popupSpot,
   previewFor,
+  smokeTurns,
   TILE,
 } from './view';
 
@@ -90,18 +91,16 @@ export class Board {
       if (!e.blocked) this.sign('exit', e.pos).setAngle(ANGLE[SIDE[exitSide(s, e.pos)]!]);
       else this.closeExit(e.pos, moved && this.previous !== null && !this.wasBlocked(e.id));
     }
-    for (const cloud of s.smoke) {
-      for (const cell of cloud.cells) {
-        this.sign('smoke', cell);
-        const at = cellCorner(cell);
-        this.marks.add(this.text(at.x + 9, at.y + 8, String(cloud.turnsLeft), heavy(22)).setOrigin(0));
-      }
+    for (const { cell, turnsLeft } of smokeTurns(s)) {
+      this.sign('smoke', cell);
+      const at = cellCorner(cell);
+      const count = this.text(at.x + 9, at.y + 8, String(turnsLeft), heavy(22));
+      this.marks.add(count.setOrigin(0).setStroke(INK.white, 6));
     }
     const packageCovered = isPackageCovered(s, mode, preview);
     if (!s.hasLoot && !packageCovered) this.sign('package', s.loot);
     s.cameras.forEach((cam, i) => this.drawCamera(playing ? preview.cameras[i]! : cam));
-    const decoy = activeDecoy(s);
-    if (decoy) this.sign('decoy', decoy);
+    for (const cell of activeDecoys(s)) this.sign('decoy', cell);
 
     if (mode.kind === 'aim') this.drawTargets(legalDecoyTargets(s), mode.cursor);
     if (mode.kind === 'smoke') this.drawSmokePreview(smokeCells(s));

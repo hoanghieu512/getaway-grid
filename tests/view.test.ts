@@ -5,7 +5,7 @@ import { visionMap } from '../src/engine/vision';
 import type { Mode } from '../src/game/input';
 import { COLORS } from '../src/game/theme';
 import {
-  activeDecoy,
+  activeDecoys,
   buttonAt,
   cellAt,
   cellCenter,
@@ -33,6 +33,7 @@ import {
   patrolSpot,
   popupSpot,
   previewFor,
+  smokeTurns,
   TILE,
 } from '../src/game/view';
 import { at, cameraAt, patrolOn, quiet, wait } from './helpers';
@@ -357,13 +358,40 @@ describe('patrol drawing', () => {
 
   it('shows the thrown decoy only while it draws a patrol', () => {
     const start = createGame(1);
-    expect(activeDecoy(start)).toBeNull();
+    expect(activeDecoys(start)).toEqual([]);
     const target = legalDecoyTargets(start)[0]!;
     let state = step(start, { kind: 'decoy', target });
-    expect(activeDecoy(state)).toEqual(target);
+    expect(activeDecoys(state)).toEqual([target]);
     for (let i = 0; i < 40 && state.status === 'playing'; i++) state = { ...step(state, wait), heat: 0 };
     expect(state.status).toBe('playing');
-    expect(activeDecoy(state)).toBeNull();
+    expect(activeDecoys(state)).toEqual([]);
+  });
+
+  it('shows one sign for each patrol that is still drawn', () => {
+    const lure = (turn: number, by: string, x: number) => ({ turn, kind: 'decoy_used' as const, text: '', by, at: at(x, 1) });
+    const cops = [
+      { ...unit('Unit 7', 1, 1), detour: [at(2, 1)] },
+      { ...unit('Unit 12', 7, 1), detour: [at(6, 1)] },
+    ];
+    const state = { ...quiet(), patrols: cops, events: [lure(1, 'Unit 7', 2), lure(2, 'Unit 12', 6)] };
+    expect(activeDecoys(state)).toEqual([at(2, 1), at(6, 1)]);
+    expect(activeDecoys({ ...state, patrols: [cops[0]!, { ...cops[1]!, detour: [] }] })).toEqual([at(2, 1)]);
+    const covered = { ...state, loot: at(2, 1) };
+    expect(isPackageCovered(covered, play, previewFor(covered, play))).toBe(true);
+    const same = { ...state, events: [lure(1, 'Unit 7', 2), lure(2, 'Unit 12', 2)] };
+    expect(activeDecoys({ ...same, patrols: [cops[0]!, { ...cops[1]!, detour: [at(2, 1)] }] })).toEqual([at(2, 1)]);
+  });
+
+  it('draws overlapping smoke once per cell, with the longest time left', () => {
+    const smoke = [
+      { cells: [at(1, 1), at(2, 1)], turnsLeft: 1 },
+      { cells: [at(2, 1), at(3, 1)], turnsLeft: 3 },
+    ];
+    expect(smokeTurns({ ...quiet(), smoke })).toEqual([
+      { cell: at(1, 1), turnsLeft: 1 },
+      { cell: at(2, 1), turnsLeft: 3 },
+      { cell: at(3, 1), turnsLeft: 3 },
+    ]);
   });
 });
 
